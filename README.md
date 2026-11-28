@@ -66,6 +66,11 @@ Erros sempre vêm como `{ "message": "..." }`: 400 dados inválidos, 401 sem log
 | POST   | `/brands`               | Cria: `{ "name", "materials": [{ "material", "types" }] }` (nome repetido → 400) |
 | PUT    | `/brands/:id`           | Edita; renomear atualiza o nome nos carretéis                                 |
 | DELETE | `/brands/:id`           | Remove; os carretéis mantêm o nome, sem o vínculo                             |
+| GET    | `/products`             | Catálogo (Vitrine): produtos ativos com as cores; `?all=true` inclui arquivados |
+| POST   | `/products`             | Cria; sem cor vira "Padrão"; sem repasse usa 70% do preço                     |
+| POST   | `/products/from-print/:printId` | Transforma uma impressão em produto (nome, foto, custo, preço e cores)  |
+| PUT    | `/products/:id`         | Edita; as cores mantêm o id                                                   |
+| DELETE | `/products/:id`         | Remove o produto                                                              |
 | GET    | `/uploads/status`       | `{ "enabled", "maxBytes" }`: se o envio ao ImgBB está configurado             |
 | POST   | `/uploads/image`        | `{ "image": "data:image/...;base64,...", "name" }` → `{ "url", "thumbUrl" }`  |
 

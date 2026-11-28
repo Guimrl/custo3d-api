@@ -18,6 +18,15 @@ export const numberField = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+/** Cor em hexadecimal (#RRGGBB), usada em carretéis e produtos. */
+export const hexColor = {
+  type: String,
+  match: [/^#[0-9a-f]{6}$/i, "Cor inválida (use o formato #RRGGBB)."] as [
+    RegExp,
+    string,
+  ],
+};
+
 /** Link da foto (http/https). Vazio = sem foto. */
 export const photoUrl = {
   type: String,

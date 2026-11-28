@@ -104,6 +104,41 @@ export interface Brand {
 }
 export type BrandDoc = Brand & DbFields;
 
+// Catálogo de produtos
+/** Uma cor do produto (Pikachu Normal, Pikachu Shiny). Cada uma terá estoque próprio. */
+export interface ProductVariant {
+  id?: string;
+  name: string;
+  /** Cores em hexadecimal, no mesmo formato dos carretéis. */
+  colors?: string[];
+  colorMode?: ColorMode;
+  /** Foto específica da cor (opcional). */
+  photoUrl?: string;
+  archived?: boolean;
+}
+
+/** Peça de catálogo vendida várias vezes. Outro personagem = outro produto. */
+export interface Product {
+  name: string;
+  /** Agrupa na Vitrine (ex.: "Pokémon"). */
+  collectionName?: string;
+  description?: string;
+  photoUrl?: string;
+  /** Custo de referência por peça (R$), até existir produção ligada ao produto. */
+  unitCost: number;
+  /** Preço de venda ao cliente (R$). */
+  suggestedPrice: number;
+  /** Repasse padrão por peça na consignação (R$). Padrão: 70% do preço. */
+  consignmentPrice: number;
+  /** Impressão de onde o produto foi criado ("Transformar em produto"). */
+  sourcePrintId?: string | null;
+  /** Pelo menos uma; sem cor informada, nasce a "Padrão". */
+  variants: ProductVariant[];
+  archived?: boolean;
+  notes?: string;
+}
+export type ProductDoc = Product & DbFields;
+
 // Outros materiais
 /**
  * Qualquer coisa que entra na peça além do filamento: argola de chaveiro, ímã,

@@ -1,14 +1,6 @@
 import mongoose from "mongoose";
 import type { Spool as SpoolType } from "../types/index";
-import { photoUrl, numberField, schemaOptions } from "./utils";
-
-const hexColor = {
-  type: String,
-  match: [/^#[0-9a-f]{6}$/i, "Cor inválida (use o formato #RRGGBB)."] as [
-    RegExp,
-    string,
-  ],
-};
+import { hexColor, photoUrl, numberField, schemaOptions } from "./utils";
 
 const spoolSchema = new mongoose.Schema<SpoolType>(
   {
