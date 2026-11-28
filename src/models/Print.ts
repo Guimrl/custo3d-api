@@ -37,6 +37,8 @@ export interface PrintDb {
   quotedAt?: Date;
   /** Data da venda do lote; null = ainda não vendido. */
   soldAt?: Date | null;
+  /** false = a baixa não mexe nos carretéis (os gramas já foram pesados). */
+  deductFilament: boolean;
   notes?: string;
 }
 
@@ -88,6 +90,8 @@ const printSchema = new mongoose.Schema<PrintDb>(
     // PrintController preenche ao criar; as antigas usam o script db:migrate-dates.
     quotedAt: { type: Date },
     soldAt: { type: Date, default: null },
+    // Impressões antigas não têm o campo: o padrão true mantém o comportamento de sempre.
+    deductFilament: { type: Boolean, default: true },
     photoUrl,
     notes: { type: String },
   },
