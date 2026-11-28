@@ -134,12 +134,23 @@ const buildPrint = async (
     quantity: result.quantity,
     extraCost: Number(body.extraCost) || 0,
     salePrice: Number(body.salePrice) || 0,
+    deductFilament: body.deductFilament !== false,
     photoUrl: body.photoUrl,
     filaments,
     supplies: usedSupplies,
     result,
   };
 };
+
+/**
+ * O que a baixa (ou o estorno) mexe: sem "descontar filamento", só os outros
+ * materiais. O estorno usa a escolha gravada na impressão, então devolve
+ * exatamente o que foi tirado.
+ */
+const stockItemsOf = (print: Pick<PrintDb, "filaments" | "supplies" | "deductFilament">) => ({
+  filaments: print.deductFilament === false ? [] : print.filaments,
+  supplies: print.supplies,
+});
 
 class PrintController implements IPrintController {
   findAll = async (req: Request, res: Response): Promise<void> => {
@@ -176,7 +187,7 @@ class PrintController implements IPrintController {
       let warnings: string[] = [];
       let stockDeducted = false;
       if (data.status === "concluida") {
-        warnings = await applyStock(data, -1);
+        warnings = await applyStock(stockItemsOf(data), -1);
         stockDeducted = true;
       }
       const result = await prints.create({
@@ -197,7 +208,7 @@ class PrintController implements IPrintController {
       if (!print) {
         throw new NotFoundError("Impressão não encontrada.");
       }
-      const warnings = print.stockDeducted ? [] : await applyStock(print, -1);
+      const warnings = print.stockDeducted ? [] : await applyStock(stockItemsOf(print), -1);
       print.status = "concluida";
       print.stockDeducted = true;
       await print.save();
@@ -255,12 +266,12 @@ class PrintController implements IPrintController {
       const { quotedAt, ...dates } = readDates(req.body);
 
       if (print.stockDeducted) {
-        await applyStock(print, +1);
+        await applyStock(stockItemsOf(print), +1);
       }
       let warnings: string[] = [];
       let stockDeducted = false;
       if (data.status === "concluida") {
-        warnings = await applyStock(data, -1);
+        warnings = await applyStock(stockItemsOf(data), -1);
         stockDeducted = true;
       }
       print.set({
@@ -284,7 +295,7 @@ class PrintController implements IPrintController {
         throw new NotFoundError("Impressão não encontrada.");
       }
       if (print.stockDeducted && req.query.restoreStock !== "false") {
-        await applyStock(print, +1);
+        await applyStock(stockItemsOf(print), +1);
       }
       await print.deleteOne();
 

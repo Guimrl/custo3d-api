@@ -223,6 +223,11 @@ export interface PrintInput {
   quotedAt?: string;
   /** Data da venda do lote. Vazia (null) = ainda não vendido. */
   soldAt?: string | null;
+  /**
+   * false = ao concluir, não tira os gramas dos carretéis (ex.: impressão lançada
+   * depois da pesagem semanal). Os outros materiais continuam sendo descontados.
+   */
+  deductFilament?: boolean;
   notes?: string;
 }
 
