@@ -10,6 +10,7 @@ import prints from "./printRoutes";
 import summary from "./summaryRoutes";
 import brands from "./brandRoutes";
 import products from "./productRoutes";
+import stock from "./stockRoutes";
 
 const routes = (app: Express) => {
   app.route("/").get((_req, res) => {
@@ -28,6 +29,7 @@ const routes = (app: Express) => {
     summary,
     brands,
     products,
+    stock,
   );
 
   app.use((req, res) => {

@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { Types } from "mongoose";
+import { type ClientSession, type HydratedDocument, Types } from "mongoose";
 import {
   BadRequestError,
   handleError,
@@ -18,6 +18,16 @@ import {
 import supplies from "../models/Supply";
 import { applyStock } from "../services/stock";
 import { parseDate } from "../utils/dates";
+import { inTransaction } from "../utils/transaction";
+import products from "../models/Product";
+import stockMovements from "../models/StockMovement";
+import {
+  cleanProducedUnits,
+  ensureDefaultLocations,
+  productionUnitCost,
+  recordMovements,
+  reverseMovements,
+} from "../services/inventory";
 
 interface IPrintController {
   findAll(req: Request, res: Response): Promise<void>;
@@ -53,7 +63,7 @@ const readDates = (body: PrintInput) => ({
 
 const buildPrint = async (
   body: PrintInput,
-): Promise<Omit<PrintDb, "stockDeducted" | "quotedAt" | "soldAt">> => {
+): Promise<Omit<PrintDb, "stockDeducted" | "quotedAt" | "soldAt" | "productionMovementIds">> => {
   const name = String(body.name ?? "").trim();
   if (!name) {
     throw new BadRequestError("Dê um nome para a peça.");
@@ -135,6 +145,8 @@ const buildPrint = async (
     extraCost: Number(body.extraCost) || 0,
     salePrice: Number(body.salePrice) || 0,
     deductFilament: body.deductFilament !== false,
+    productId: toId(body.productId),
+    producedUnits: toId(body.productId) ? cleanProducedUnits(body.producedUnits) : [],
     photoUrl: body.photoUrl,
     filaments,
     supplies: usedSupplies,
@@ -151,6 +163,82 @@ const stockItemsOf = (print: Pick<PrintDb, "filaments" | "supplies" | "deductFil
   filaments: print.deductFilament === false ? [] : print.filaments,
   supplies: print.supplies,
 });
+
+type PrintDocument = HydratedDocument<PrintDb>;
+
+/** Assinatura de uma produção, para saber se algo mudou e precisa refazer os movimentos. */
+const productionSignature = (rows: { productId?: unknown; variantId: unknown; quantity: number; unitCost: number }[]) =>
+  rows
+    .map((row) => `${row.productId}:${row.variantId}:${row.quantity}:${row.unitCost}`)
+    .sort()
+    .join("|");
+
+/**
+ * Mantém o estoque de peças prontas igual ao que a impressão diz: concluída +
+ * produto + peças por cor = movimentos de produção em Casa, com o custo por
+ * peça congelado (total do lote ÷ peças). Se o produto, as peças ou o custo
+ * mudarem, estorna os movimentos antigos e grava os novos.
+ */
+const syncProduction = async (print: PrintDocument, session: ClientSession, userName?: string, reason = "Impressão editada") => {
+  const wanted = print.status === "concluida" && Boolean(print.productId) && print.producedUnits.length > 0;
+  const unitCost = productionUnitCost(print.result?.totalCost ?? 0, print.producedUnits);
+  const current = print.productionMovementIds.length
+    ? await stockMovements.find({ _id: { $in: print.productionMovementIds } }).session(session)
+    : [];
+  const desired = wanted
+    ? print.producedUnits.map((unit) => ({ productId: print.productId, variantId: unit.variantId, quantity: unit.quantity, unitCost }))
+    : [];
+
+  if (productionSignature(current) === productionSignature(desired)) {
+    return;
+  }
+
+  const oldIds = print.productionMovementIds;
+  if (!wanted) {
+    await reverseMovements(oldIds, reason, session, userName);
+    print.productionMovementIds = [];
+
+    return;
+  }
+
+  const product = await products.findById(print.productId).session(session);
+  if (!product) {
+    throw new BadRequestError("Produto da impressão não encontrado.");
+  }
+  const { home } = await ensureDefaultLocations(session);
+
+  const saved = await recordMovements(
+    print.producedUnits.map((unit) => {
+      const variant = product.variants.find((item) => String((item as { _id?: unknown })._id) === String(unit.variantId));
+      if (!variant) {
+        throw new BadRequestError(`Uma das cores não pertence ao produto "${product.name}".`);
+      }
+      if (variant.archived) {
+        throw new BadRequestError(`A cor "${variant.name}" está arquivada.`);
+      }
+
+      return {
+        date: new Date(),
+        type: "production" as const,
+        productId: product._id,
+        variantId: unit.variantId,
+        productName: product.name,
+        variantName: variant.name,
+        quantity: unit.quantity,
+        fromLocationId: null,
+        toLocationId: home._id,
+        unitCost,
+        origin: { kind: "print" as const, id: print._id },
+        userName,
+      };
+    }),
+    session,
+  );
+  // A produção nova entra antes do estorno da antiga: ir de 8 para 6 peças só
+  // exige que sobrem 2 em Casa, não as 8 (algumas podem já ter saído).
+  await reverseMovements(oldIds, reason, session, userName);
+  print.productionMovementIds = saved.map((movement) => movement._id);
+};
 
 class PrintController implements IPrintController {
   findAll = async (req: Request, res: Response): Promise<void> => {
@@ -184,36 +272,47 @@ class PrintController implements IPrintController {
     try {
       const data = await buildPrint(req.body);
       const { quotedAt, ...dates } = readDates(req.body);
-      let warnings: string[] = [];
-      let stockDeducted = false;
-      if (data.status === "concluida") {
-        warnings = await applyStock(stockItemsOf(data), -1);
-        stockDeducted = true;
-      }
-      const result = await prints.create({
-        ...data,
-        ...dates,
-        quotedAt: quotedAt ?? new Date(),
-        stockDeducted,
+
+      const result = await inTransaction(async (session) => {
+        let warnings: string[] = [];
+        let stockDeducted = false;
+        if (data.status === "concluida") {
+          warnings = await applyStock(stockItemsOf(data), -1, session);
+          stockDeducted = true;
+        }
+        const [print] = await prints.create(
+          [{ ...data, ...dates, quotedAt: quotedAt ?? new Date(), stockDeducted }],
+          { session },
+        );
+        await syncProduction(print, session, req.user?.name);
+        await print.save({ session });
+
+        return { ...print.toJSON(), warnings };
       });
 
-      res.status(201).json({ ...result.toJSON(), warnings });
+      res.status(201).json(result);
     } catch (error) {
       handleError(res, error, "Erro ao cadastrar impressão");
     }
   };
+
   complete = async (req: Request, res: Response): Promise<void> => {
     try {
-      const print = await prints.findById(req.params.id);
-      if (!print) {
-        throw new NotFoundError("Impressão não encontrada.");
-      }
-      const warnings = print.stockDeducted ? [] : await applyStock(stockItemsOf(print), -1);
-      print.status = "concluida";
-      print.stockDeducted = true;
-      await print.save();
+      const result = await inTransaction(async (session) => {
+        const print = await prints.findById(req.params.id).session(session);
+        if (!print) {
+          throw new NotFoundError("Impressão não encontrada.");
+        }
+        const warnings = print.stockDeducted ? [] : await applyStock(stockItemsOf(print), -1, session);
+        print.status = "concluida";
+        print.stockDeducted = true;
+        await syncProduction(print, session, req.user?.name);
+        await print.save({ session });
 
-      res.status(200).json({ ...print.toJSON(), warnings });
+        return { ...print.toJSON(), warnings };
+      });
+
+      res.status(200).json(result);
     } catch (error) {
       handleError(res, error, "Erro ao concluir impressão");
     }
@@ -258,46 +357,59 @@ class PrintController implements IPrintController {
 
   update = async (req: Request, res: Response): Promise<void> => {
     try {
-      const print = await prints.findById(req.params.id);
-      if (!print) {
-        throw new NotFoundError("Impressão não encontrada.");
-      }
       const data = await buildPrint(req.body);
       const { quotedAt, ...dates } = readDates(req.body);
 
-      if (print.stockDeducted) {
-        await applyStock(stockItemsOf(print), +1);
-      }
-      let warnings: string[] = [];
-      let stockDeducted = false;
-      if (data.status === "concluida") {
-        warnings = await applyStock(stockItemsOf(data), -1);
-        stockDeducted = true;
-      }
-      print.set({
-        ...data,
-        ...dates,
-        quotedAt: quotedAt ?? print.quotedAt,
-        stockDeducted,
-      });
-      await print.save();
+      const result = await inTransaction(async (session) => {
+        const print = await prints.findById(req.params.id).session(session);
+        if (!print) {
+          throw new NotFoundError("Impressão não encontrada.");
+        }
 
-      res.status(200).json({ ...print.toJSON(), warnings });
+        if (print.stockDeducted) {
+          await applyStock(stockItemsOf(print), +1, session);
+        }
+        let warnings: string[] = [];
+        let stockDeducted = false;
+        if (data.status === "concluida") {
+          warnings = await applyStock(stockItemsOf(data), -1, session);
+          stockDeducted = true;
+        }
+        print.set({
+          ...data,
+          ...dates,
+          quotedAt: quotedAt ?? print.quotedAt,
+          stockDeducted,
+        });
+        await syncProduction(print, session, req.user?.name);
+        await print.save({ session });
+
+        return { ...print.toJSON(), warnings };
+      });
+
+      res.status(200).json(result);
     } catch (error) {
       handleError(res, error, "Erro ao atualizar impressão");
     }
   };
 
+  /**
+   * Remove a impressão. A produção que ela colocou no estoque é estornada (o
+   * histórico fica); se as peças já saíram de Casa, a exclusão é bloqueada.
+   */
   delete = async (req: Request, res: Response): Promise<void> => {
     try {
-      const print = await prints.findById(req.params.id);
-      if (!print) {
-        throw new NotFoundError("Impressão não encontrada.");
-      }
-      if (print.stockDeducted && req.query.restoreStock !== "false") {
-        await applyStock(stockItemsOf(print), +1);
-      }
-      await print.deleteOne();
+      await inTransaction(async (session) => {
+        const print = await prints.findById(req.params.id).session(session);
+        if (!print) {
+          throw new NotFoundError("Impressão não encontrada.");
+        }
+        if (print.stockDeducted && req.query.restoreStock !== "false") {
+          await applyStock(stockItemsOf(print), +1, session);
+        }
+        await reverseMovements(print.productionMovementIds, "Impressão excluída", session, req.user?.name);
+        await print.deleteOne({ session });
+      });
 
       res.status(200).json({ message: "Impressão removida com sucesso." });
     } catch (error) {

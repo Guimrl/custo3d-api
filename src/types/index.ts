@@ -139,6 +139,62 @@ export interface Product {
 }
 export type ProductDoc = Product & DbFields;
 
+// Estoque de peças prontas
+/** Casa, Em análise, expositor de um parceiro ou marketplace. */
+export type LocationType = "home" | "review" | "consignment" | "marketplace";
+
+export interface Location {
+  name: string;
+  type: LocationType;
+  partnerId?: string | null;
+}
+export type LocationDoc = Location & DbFields;
+
+export type MovementType = "production" | "transfer" | "sale" | "return" | "loss" | "adjustment";
+
+/** Operação que gerou o movimento. */
+export type MovementOriginKind = "print" | "manual" | "sale" | "visit" | "review";
+
+/** Entrada, saída ou transferência de peças. O saldo é a soma dos movimentos. */
+export interface StockMovement {
+  date: string;
+  type: MovementType;
+  productId: string;
+  variantId: string;
+  productName: string;
+  variantName: string;
+  /** Sempre positiva; a direção vem da origem e do destino. */
+  quantity: number;
+  fromLocationId?: string | null;
+  toLocationId?: string | null;
+  /** Custo por peça congelado no movimento. */
+  unitCost: number;
+  /** Obrigatório em ajuste e perda. */
+  reason?: string;
+  origin: { kind: MovementOriginKind; id?: string | null };
+  /** Este movimento desfaz aquele (estorno). */
+  reversalOf?: string | null;
+  userName?: string;
+}
+export type StockMovementDoc = StockMovement & DbFields & {
+  /** Preenchido na listagem quando o movimento já foi estornado. */
+  reversedById?: string | null;
+};
+
+/** Saldo de uma cor num local. */
+export interface StockBalance {
+  productId: string;
+  variantId: string;
+  locationId: string;
+  quantity: number;
+}
+
+/** Peças boas de uma cor que saíram de uma impressão. */
+export interface ProducedUnit {
+  variantId: string;
+  quantity: number;
+}
+
 // Outros materiais
 /**
  * Qualquer coisa que entra na peça além do filamento: argola de chaveiro, ímã,
@@ -228,6 +284,10 @@ export interface PrintInput {
    * depois da pesagem semanal). Os outros materiais continuam sendo descontados.
    */
   deductFilament?: boolean;
+  /** Produto do catálogo que esta impressão produz (entra no estoque ao concluir). */
+  productId?: string | null;
+  /** Peças boas por cor; o custo de cada uma é o total do lote ÷ peças. */
+  producedUnits?: ProducedUnit[];
   notes?: string;
 }
 

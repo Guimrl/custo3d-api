@@ -1,4 +1,4 @@
-import type { Types } from "mongoose";
+import type { ClientSession, Types } from "mongoose";
 import spools from "../models/Spools";
 import supplies from "../models/Supply";
 
@@ -14,6 +14,7 @@ type StockSign = 1 | -1;
 const applyFilamentStock = async (
   filament: StockItems["filaments"][number],
   sign: StockSign,
+  session?: ClientSession,
 ): Promise<string[]> => {
   if (!filament.spoolId || !filament.grams) {
     return [];
@@ -21,7 +22,7 @@ const applyFilamentStock = async (
 
   const warnings: string[] = [];
   if (sign < 0) {
-    const spool = await spools.findById(filament.spoolId);
+    const spool = await spools.findById(filament.spoolId).session(session ?? null);
     if (!spool) {
       warnings.push(`Carretel "${filament.label}" não existe mais.`);
     } else if (spool.remainingGrams < filament.grams) {
@@ -39,7 +40,7 @@ const applyFilamentStock = async (
         },
       },
     },
-  ]);
+  ], { session });
 
   return warnings;
 };
@@ -47,6 +48,7 @@ const applyFilamentStock = async (
 const applySupplyStock = async (
   usedSupply: StockItems["supplies"][number],
   sign: StockSign,
+  session?: ClientSession,
 ): Promise<string[]> => {
   if (!usedSupply.supplyId || !usedSupply.qty) {
     return [];
@@ -54,7 +56,7 @@ const applySupplyStock = async (
 
   const warnings: string[] = [];
   if (sign < 0) {
-    const supply = await supplies.findById(usedSupply.supplyId);
+    const supply = await supplies.findById(usedSupply.supplyId).session(session ?? null);
     if (!supply) {
       warnings.push(`Material "${usedSupply.label}" não existe mais.`);
     } else if (supply.quantityRemaining < usedSupply.qty) {
@@ -72,7 +74,7 @@ const applySupplyStock = async (
         },
       },
     },
-  ]);
+  ], { session });
 
   return warnings;
 };
@@ -84,15 +86,16 @@ const applySupplyStock = async (
 export const applyStock = async (
   items: StockItems,
   sign: StockSign,
+  session?: ClientSession,
 ): Promise<string[]> => {
-  const [filamentWarnings, supplyWarnings] = await Promise.all([
-    Promise.all(
-      items.filaments.map((filament) => applyFilamentStock(filament, sign)),
-    ),
-    Promise.all(
-      items.supplies.map((usedSupply) => applySupplyStock(usedSupply, sign)),
-    ),
-  ]);
+  // Um por vez: dentro de uma transação, as operações não podem rodar em paralelo.
+  const warnings: string[] = [];
+  for (const filament of items.filaments) {
+    warnings.push(...(await applyFilamentStock(filament, sign, session)));
+  }
+  for (const usedSupply of items.supplies) {
+    warnings.push(...(await applySupplyStock(usedSupply, sign, session)));
+  }
 
-  return [...filamentWarnings.flat(), ...supplyWarnings.flat()];
+  return warnings;
 };
