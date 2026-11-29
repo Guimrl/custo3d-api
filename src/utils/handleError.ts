@@ -28,6 +28,20 @@ export class BadRequestError extends Error {
   }
 }
 
+/**
+ * A operação precisa de uma confirmação do usuário (responde 409). Os
+ * `details` vão junto na resposta, para o front montar a pergunta.
+ */
+export class ConflictError extends Error {
+  details: Record<string, unknown>;
+
+  constructor(message: string, details: Record<string, unknown> = {}) {
+    super(message);
+    this.name = "ConflictError";
+    this.details = details;
+  }
+}
+
 /** Serviço externo (ex.: ImgBB) recusou ou falhou (responde 502). */
 export class ExternalServiceError extends Error {
   constructor(message: string) {
@@ -57,6 +71,12 @@ export const handleError = (
 
   if (error instanceof BadRequestError) {
     res.status(400).json({ message: error.message });
+
+    return;
+  }
+
+  if (error instanceof ConflictError) {
+    res.status(409).json({ ...error.details, message: error.message });
 
     return;
   }

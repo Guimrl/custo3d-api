@@ -197,6 +197,88 @@ export interface ProducedUnit {
   quantity: number;
 }
 
+// Vendas da Vitrine
+/** Venda direta agora; consignação (fase C) e marketplace (fase E) depois. */
+export type SaleChannel = "direct" | "consignment" | "marketplace";
+
+/** Venda não é apagada: cancelada fica no histórico, riscada. */
+export type SaleStatus = "registered" | "cancelled";
+
+export type PaymentMethod = "pix" | "cash" | "card" | "other";
+
+/** Um produto e cor da venda, com os valores congelados no dia. */
+export interface SaleItem {
+  productId: string;
+  variantId: string;
+  productName: string;
+  variantName: string;
+  quantity: number;
+  unitPrice: number;
+  /** Desconto da venda rateado neste item. */
+  discount: number;
+  /** Taxas da venda rateadas neste item. */
+  fee: number;
+  unitCost: number;
+  /** Quantidade × preço − desconto. */
+  revenue: number;
+  profit: number;
+  movementId: string;
+}
+
+export interface SaleFee {
+  name: string;
+  amount: number;
+}
+
+export interface Sale {
+  date: string;
+  channel: SaleChannel;
+  status: SaleStatus;
+  customer?: string;
+  paymentMethod?: PaymentMethod | null;
+  locationId: string;
+  items: SaleItem[];
+  fees: SaleFee[];
+  subtotal: number;
+  discount: number;
+  /** Itens − desconto: o que o cliente pagou. */
+  total: number;
+  feeTotal: number;
+  /** Total − taxas: o que fica para nós. */
+  received: number;
+  cost: number;
+  profit: number;
+  pieces: number;
+  adjustmentMovementIds: string[];
+  cancelledAt?: string | null;
+  cancelReason?: string;
+  notes?: string;
+  userName?: string;
+}
+export type SaleDoc = Sale & DbFields;
+
+/** O que o front manda para registrar uma venda. */
+export interface SaleInput {
+  date?: string;
+  customer?: string;
+  paymentMethod?: PaymentMethod | null;
+  items: { productId: string; variantId: string; quantity: number; unitPrice: number }[];
+  discount?: number;
+  fees?: SaleFee[];
+  notes?: string;
+  /** Vender mesmo sem estoque: grava antes um ajuste de entrada com motivo. */
+  confirmMissingStock?: boolean;
+  missingStockReason?: string;
+}
+
+/** Peças que faltam no estoque para a venda (resposta 409). */
+export interface MissingStock {
+  productName: string;
+  variantName: string;
+  available: number;
+  needed: number;
+}
+
 // Outros materiais
 /**
  * Qualquer coisa que entra na peça além do filamento: argola de chaveiro, ímã,

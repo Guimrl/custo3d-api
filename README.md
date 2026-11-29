@@ -61,7 +61,7 @@ Erros sempre vêm como `{ "message": "..." }`: 400 dados inválidos, 401 sem log
 | POST   | `/prints/:id/complete`  | Marca como concluída e dá baixa                                               |
 | PUT    | `/prints/:id`           | Edita e recalcula (estorna a baixa antiga e aplica a nova)                    |
 | DELETE | `/prints/:id`           | Remove e devolve o material (`?restoreStock=false` não devolve)               |
-| GET    | `/summary`              | Painel: estoque em g e R$, impressões feitas, receita, custo, lucro e alertas |
+| GET    | `/summary?month=AAAA-MM` | Painel do mês: vendas da Vitrine + encomendas, estoque pronto, insumos e alertas |
 | GET    | `/brands`               | Marcas com materiais, tipos (Lite, Silk…) e tara do carretel                  |
 | POST   | `/brands`               | Cria: `{ "name", "materials": [{ "material", "types" }] }` (nome repetido → 400) |
 | PUT    | `/brands/:id`           | Edita; renomear atualiza o nome nos carretéis                                 |
@@ -76,6 +76,10 @@ Erros sempre vêm como `{ "message": "..." }`: 400 dados inválidos, 401 sem log
 | GET    | `/stock/movements`      | Histórico de movimentos, com quem já foi estornado (`?productId=`)            |
 | POST   | `/stock/adjustments`    | Ajuste com motivo: `{ productId, variantId, direction: "in"|"out", quantity, reason }` |
 | POST   | `/stock/movements/:id/reverse` | Estorna um ajuste manual                                               |
+| GET    | `/sales?month=AAAA-MM`  | Vendas do mês, mais recentes primeiro (inclui as canceladas)                  |
+| GET    | `/sales/:id`            | Uma venda com os itens e valores congelados                                   |
+| POST   | `/sales`                | Venda direta da Matriz; sem estoque responde 409 (reenviar com `confirmMissingStock`) |
+| POST   | `/sales/:id/cancel`     | Cancela com motivo: status cancelada e estorno dos movimentos                 |
 | GET    | `/uploads/status`       | `{ "enabled", "maxBytes" }`: se o envio ao ImgBB está configurado             |
 | POST   | `/uploads/image`        | `{ "image": "data:image/...;base64,...", "name" }` → `{ "url", "thumbUrl" }`  |
 

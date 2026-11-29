@@ -110,17 +110,32 @@ export const totalsByVariant = async (productId: Types.ObjectId, session?: Clien
   return new Map(rows.map((row) => [String(row._id), row.quantity]));
 };
 
-/** Custo médio das peças produzidas daquela cor (para ajustes de entrada). */
-export const averageCost = async (variantId: Types.ObjectId, session?: ClientSession): Promise<number | null> => {
-  const [result] = await stockMovements
-    .aggregate<{ cost: number; quantity: number }>([
-      { $match: { variantId, type: "production", reversalOf: null } },
-      { $group: { _id: null, cost: { $sum: { $multiply: ["$quantity", "$unitCost"] } }, quantity: { $sum: "$quantity" } } },
+/**
+ * Custo médio das peças produzidas de cada cor. Produção estornada (impressão
+ * editada ou excluída) sai da conta: o estorno tem a mesma quantidade e custo,
+ * com o sinal trocado.
+ */
+export const averageCosts = async (variantIds?: Types.ObjectId[], session?: ClientSession): Promise<Map<string, number>> => {
+  const sign = { $cond: [{ $eq: ["$reversalOf", null] }, 1, -1] };
+  const rows = await stockMovements
+    .aggregate<{ _id: Types.ObjectId; cost: number; quantity: number }>([
+      { $match: { type: "production", ...(variantIds ? { variantId: { $in: variantIds } } : {}) } },
+      {
+        $group: {
+          _id: "$variantId",
+          cost: { $sum: { $multiply: ["$quantity", "$unitCost", sign] } },
+          quantity: { $sum: { $multiply: ["$quantity", sign] } },
+        },
+      },
     ])
     .session(session ?? null);
 
-  return result?.quantity ? round2(result.cost / result.quantity) : null;
+  return new Map(rows.filter((row) => row.quantity > 0).map((row) => [String(row._id), round2(row.cost / row.quantity)]));
 };
+
+/** Custo médio das peças produzidas daquela cor (ajustes e vendas); null se nunca foi produzida. */
+export const averageCost = async (variantId: Types.ObjectId, session?: ClientSession): Promise<number | null> =>
+  (await averageCosts([variantId], session)).get(String(variantId)) ?? null;
 
 /** Confere cada movimento antes de gravar; lança BadRequestError com a mensagem para o usuário. */
 export const validateMovement = (movement: Pick<NewMovement, "type" | "quantity" | "fromLocationId" | "toLocationId" | "reason">) => {
