@@ -39,6 +39,12 @@ export interface PrintDb {
   soldAt?: Date | null;
   /** false = a baixa não mexe nos carretéis (os gramas já foram pesados). */
   deductFilament: boolean;
+  /** Produto que esta impressão produz. */
+  productId?: Types.ObjectId | null;
+  /** Peças boas por cor. */
+  producedUnits: { variantId: Types.ObjectId; quantity: number }[];
+  /** Movimentos de produção gravados ao concluir (vazio = nada no estoque). */
+  productionMovementIds: Types.ObjectId[];
   notes?: string;
 }
 
@@ -92,6 +98,15 @@ const printSchema = new mongoose.Schema<PrintDb>(
     soldAt: { type: Date, default: null },
     // Impressões antigas não têm o campo: o padrão true mantém o comportamento de sempre.
     deductFilament: { type: Boolean, default: true },
+    productId: { type: ObjectId, ref: "products", default: null },
+    producedUnits: [
+      {
+        _id: false,
+        variantId: { type: ObjectId, required: true },
+        quantity: numberField(),
+      },
+    ],
+    productionMovementIds: [{ type: ObjectId, ref: "stockmovements" }],
     photoUrl,
     notes: { type: String },
   },

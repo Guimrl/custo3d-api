@@ -1,6 +1,9 @@
 import type { Request, Response } from "express";
+import { Types } from "mongoose";
 import products from "../models/Product";
 import prints from "../models/Print";
+import stockMovements from "../models/StockMovement";
+import { totalsByVariant } from "../services/inventory";
 import { round2 } from "../services/calc";
 import {
   cleanVariants,
@@ -41,6 +44,33 @@ const parseBody = (body: unknown, isNew: boolean) => {
   }
 
   return data;
+};
+
+/**
+ * Cor com estoque não some do cadastro: remover exige que ela nunca tenha tido
+ * movimento, e arquivar exige saldo zero em todos os locais.
+ */
+const guardVariantChanges = async (productId: string, variants: { _id?: unknown; name: string; archived?: boolean }[]) => {
+  const current = await products.findById(productId);
+  if (!current) {
+    return;
+  }
+  const totals = await totalsByVariant(current._id);
+
+  for (const old of current.variants) {
+    const oldId = String((old as { _id?: unknown })._id);
+    const updated = variants.find((variant) => String(variant._id) === oldId);
+    const quantity = totals.get(oldId) ?? 0;
+
+    if (!updated) {
+      const hasHistory = await stockMovements.exists({ variantId: (old as { _id?: unknown })._id });
+      if (hasHistory) {
+        throw new BadRequestError(`A cor "${old.name}" tem movimentos de estoque. Arquive em vez de remover.`);
+      }
+    } else if (updated.archived && !old.archived && quantity > 0) {
+      throw new BadRequestError(`A cor "${old.name}" ainda tem ${quantity} peça(s) em estoque. Zere o estoque antes de arquivar.`);
+    }
+  }
 };
 
 class ProductController implements IProductController {
@@ -121,9 +151,13 @@ class ProductController implements IProductController {
 
   update = async (req: Request, res: Response): Promise<void> => {
     try {
+      const data = parseBody(req.body, false);
+      if (Array.isArray(data.variants)) {
+        await guardVariantChanges(String(req.params.id), data.variants);
+      }
       const result = await products.findByIdAndUpdate(
         req.params.id,
-        { $set: parseBody(req.body, false) },
+        { $set: data },
         { new: true, runValidators: true },
       );
       if (!result) {
@@ -136,9 +170,12 @@ class ProductController implements IProductController {
     }
   };
 
-  /** Ainda não há estoque nem vendas ligados ao produto, então dá para excluir. */
+  /** Só exclui produto sem nenhum movimento de estoque; com histórico, arquive. */
   delete = async (req: Request, res: Response): Promise<void> => {
     try {
+      if (Types.ObjectId.isValid(String(req.params.id)) && (await stockMovements.exists({ productId: req.params.id }))) {
+        throw new BadRequestError("Esse produto tem movimentos de estoque. Arquive em vez de excluir.");
+      }
       const result = await products.findByIdAndDelete(req.params.id);
       if (!result) {
         throw new NotFoundError("Produto não encontrado.");

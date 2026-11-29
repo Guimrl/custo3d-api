@@ -61,7 +61,7 @@ Erros sempre vêm como `{ "message": "..." }`: 400 dados inválidos, 401 sem log
 | POST   | `/prints/:id/complete`  | Marca como concluída e dá baixa                                               |
 | PUT    | `/prints/:id`           | Edita e recalcula (estorna a baixa antiga e aplica a nova)                    |
 | DELETE | `/prints/:id`           | Remove e devolve o material (`?restoreStock=false` não devolve)               |
-| GET    | `/summary`              | Painel: estoque em g e R$, impressões feitas, receita, custo, lucro e alertas |
+| GET    | `/summary?month=AAAA-MM` | Painel do mês: vendas da Vitrine + encomendas, estoque pronto, insumos e alertas |
 | GET    | `/brands`               | Marcas com materiais, tipos (Lite, Silk…) e tara do carretel                  |
 | POST   | `/brands`               | Cria: `{ "name", "materials": [{ "material", "types" }] }` (nome repetido → 400) |
 | PUT    | `/brands/:id`           | Edita; renomear atualiza o nome nos carretéis                                 |
@@ -70,7 +70,16 @@ Erros sempre vêm como `{ "message": "..." }`: 400 dados inválidos, 401 sem log
 | POST   | `/products`             | Cria; sem cor vira "Padrão"; sem repasse usa 70% do preço                     |
 | POST   | `/products/from-print/:printId` | Transforma uma impressão em produto (nome, foto, custo, preço e cores)  |
 | PUT    | `/products/:id`         | Edita; as cores mantêm o id                                                   |
-| DELETE | `/products/:id`         | Remove o produto                                                              |
+| DELETE | `/products/:id`         | Remove o produto (com movimentos de estoque, só arquivando)                   |
+| GET    | `/locations`            | Locais de estoque (cria a unidade Matriz e Em análise na primeira vez)        |
+| GET    | `/stock`                | Saldo de cada cor em cada local (`?productId=` filtra)                        |
+| GET    | `/stock/movements`      | Histórico de movimentos, com quem já foi estornado (`?productId=`)            |
+| POST   | `/stock/adjustments`    | Ajuste com motivo: `{ productId, variantId, direction: "in"|"out", quantity, reason }` |
+| POST   | `/stock/movements/:id/reverse` | Estorna um ajuste manual                                               |
+| GET    | `/sales?month=AAAA-MM`  | Vendas do mês, mais recentes primeiro (inclui as canceladas)                  |
+| GET    | `/sales/:id`            | Uma venda com os itens e valores congelados                                   |
+| POST   | `/sales`                | Venda direta da Matriz; sem estoque responde 409 (reenviar com `confirmMissingStock`) |
+| POST   | `/sales/:id/cancel`     | Cancela com motivo: status cancelada e estorno dos movimentos                 |
 | GET    | `/uploads/status`       | `{ "enabled", "maxBytes" }`: se o envio ao ImgBB está configurado             |
 | POST   | `/uploads/image`        | `{ "image": "data:image/...;base64,...", "name" }` → `{ "url", "thumbUrl" }`  |
 
