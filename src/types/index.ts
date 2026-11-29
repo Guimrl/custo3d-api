@@ -140,12 +140,14 @@ export interface Product {
 export type ProductDoc = Product & DbFields;
 
 // Estoque de peças prontas
-/** Casa, Em análise, expositor de um parceiro ou marketplace. */
-export type LocationType = "home" | "review" | "consignment" | "marketplace";
+/** Unidade (filial; a Matriz é a principal), Em análise, expositor de um parceiro ou marketplace. */
+export type LocationType = "unit" | "review" | "consignment" | "marketplace";
 
 export interface Location {
   name: string;
   type: LocationType;
+  /** A unidade matriz: recebe a produção e os ajustes. */
+  main?: boolean;
   partnerId?: string | null;
 }
 export type LocationDoc = Location & DbFields;

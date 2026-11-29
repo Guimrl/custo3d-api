@@ -175,7 +175,7 @@ const productionSignature = (rows: { productId?: unknown; variantId: unknown; qu
 
 /**
  * Mantém o estoque de peças prontas igual ao que a impressão diz: concluída +
- * produto + peças por cor = movimentos de produção em Casa, com o custo por
+ * produto + peças por cor = movimentos de produção na Matriz, com o custo por
  * peça congelado (total do lote ÷ peças). Se o produto, as peças ou o custo
  * mudarem, estorna os movimentos antigos e grava os novos.
  */
@@ -205,7 +205,7 @@ const syncProduction = async (print: PrintDocument, session: ClientSession, user
   if (!product) {
     throw new BadRequestError("Produto da impressão não encontrado.");
   }
-  const { home } = await ensureDefaultLocations(session);
+  const { mainUnit } = await ensureDefaultLocations(session);
 
   const saved = await recordMovements(
     print.producedUnits.map((unit) => {
@@ -226,7 +226,7 @@ const syncProduction = async (print: PrintDocument, session: ClientSession, user
         variantName: variant.name,
         quantity: unit.quantity,
         fromLocationId: null,
-        toLocationId: home._id,
+        toLocationId: mainUnit._id,
         unitCost,
         origin: { kind: "print" as const, id: print._id },
         userName,
@@ -235,7 +235,7 @@ const syncProduction = async (print: PrintDocument, session: ClientSession, user
     session,
   );
   // A produção nova entra antes do estorno da antiga: ir de 8 para 6 peças só
-  // exige que sobrem 2 em Casa, não as 8 (algumas podem já ter saído).
+  // exige que sobrem 2 na Matriz, não as 8 (algumas podem já ter saído).
   await reverseMovements(oldIds, reason, session, userName);
   print.productionMovementIds = saved.map((movement) => movement._id);
 };
@@ -395,7 +395,7 @@ class PrintController implements IPrintController {
 
   /**
    * Remove a impressão. A produção que ela colocou no estoque é estornada (o
-   * histórico fica); se as peças já saíram de Casa, a exclusão é bloqueada.
+   * histórico fica); se as peças já saíram da Matriz, a exclusão é bloqueada.
    */
   delete = async (req: Request, res: Response): Promise<void> => {
     try {

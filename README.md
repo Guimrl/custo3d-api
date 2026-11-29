@@ -71,7 +71,7 @@ Erros sempre vêm como `{ "message": "..." }`: 400 dados inválidos, 401 sem log
 | POST   | `/products/from-print/:printId` | Transforma uma impressão em produto (nome, foto, custo, preço e cores)  |
 | PUT    | `/products/:id`         | Edita; as cores mantêm o id                                                   |
 | DELETE | `/products/:id`         | Remove o produto (com movimentos de estoque, só arquivando)                   |
-| GET    | `/locations`            | Locais de estoque (cria Casa e Em análise na primeira vez)                    |
+| GET    | `/locations`            | Locais de estoque (cria a unidade Matriz e Em análise na primeira vez)        |
 | GET    | `/stock`                | Saldo de cada cor em cada local (`?productId=` filtra)                        |
 | GET    | `/stock/movements`      | Histórico de movimentos, com quem já foi estornado (`?productId=`)            |
 | POST   | `/stock/adjustments`    | Ajuste com motivo: `{ productId, variantId, direction: "in"|"out", quantity, reason }` |

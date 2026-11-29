@@ -12,9 +12,9 @@ import { BadRequestError } from "../utils/handleError";
 import { round2 } from "./calc";
 
 /** Locais criados automaticamente. */
-const DEFAULT_LOCATIONS: { type: LocationType; name: string }[] = [
-  { type: "home", name: "Casa" },
-  { type: "review", name: "Em análise" },
+const DEFAULT_LOCATIONS: { filter: Record<string, unknown>; location: { type: LocationType; name: string; main: boolean } }[] = [
+  { filter: { type: "unit", main: true }, location: { type: "unit", name: "Matriz", main: true } },
+  { filter: { type: "review" }, location: { type: "review", name: "Em análise", main: false } },
 ];
 
 /** Tipos que exigem motivo escrito. */
@@ -22,19 +22,19 @@ const NEEDS_REASON: MovementType[] = ["adjustment", "loss"];
 
 export type NewMovement = Omit<StockMovementDb, "reversalOf"> & { reversalOf?: Types.ObjectId | null };
 
-/** Garante Casa e Em análise e devolve os dois. */
+/** Garante a unidade Matriz e o Em análise e devolve os dois. */
 export const ensureDefaultLocations = async (session?: ClientSession) => {
-  const [home, review] = await Promise.all(
-    DEFAULT_LOCATIONS.map((location) =>
+  const [mainUnit, review] = await Promise.all(
+    DEFAULT_LOCATIONS.map(({ filter, location }) =>
       locations.findOneAndUpdate(
-        { type: location.type },
+        filter,
         { $setOnInsert: location },
         { upsert: true, new: true, session },
       ),
     ),
   );
 
-  return { home: home!, review: review! };
+  return { mainUnit: mainUnit!, review: review! };
 };
 
 /** Quantidade de uma cor num local (entradas − saídas). */

@@ -5,32 +5,33 @@ import { schemaOptions } from "./utils";
 export interface LocationDb {
   name: string;
   type: LocationType;
+  /** A unidade matriz (filial principal): recebe a produção e os ajustes. */
+  main: boolean;
   /** Parceiro dono do expositor (fase C). */
   partnerId?: Types.ObjectId | null;
 }
 
 /**
- * Onde as peças prontas estão: Casa, Em análise e, nas próximas fases, cada
- * expositor e cada marketplace.
+ * Onde as peças prontas estão: as unidades (filiais; a Matriz é a principal),
+ * Em análise e, nas próximas fases, cada expositor e cada marketplace.
  */
 const locationSchema = new mongoose.Schema<LocationDb>(
   {
     name: { type: String, required: true, trim: true },
     type: {
       type: String,
-      enum: ["home", "review", "consignment", "marketplace"],
+      enum: ["unit", "review", "consignment", "marketplace"],
       required: true,
     },
+    main: { type: Boolean, default: false },
     partnerId: { type: mongoose.Schema.Types.ObjectId, default: null },
   },
   schemaOptions,
 );
 
-// Casa e Em análise existem uma vez só.
-locationSchema.index(
-  { type: 1 },
-  { unique: true, partialFilterExpression: { type: { $in: ["home", "review"] } } },
-);
+// Uma Matriz só, e um Em análise só.
+locationSchema.index({ main: 1 }, { unique: true, partialFilterExpression: { main: true } });
+locationSchema.index({ type: 1 }, { unique: true, partialFilterExpression: { type: "review" } });
 
 const locations = mongoose.model("locations", locationSchema);
 

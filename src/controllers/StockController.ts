@@ -31,11 +31,11 @@ const toId = (value: unknown, message: string) => {
 };
 
 class StockController implements IStockController {
-  /** Locais de estoque (cria Casa e Em análise na primeira vez). */
+  /** Locais de estoque (cria a Matriz e o Em análise na primeira vez). */
   locations = async (_req: Request, res: Response): Promise<void> => {
     try {
       await ensureDefaultLocations();
-      const result = await locations.find().sort({ type: 1, name: 1 });
+      const result = await locations.find().sort({ main: -1, type: 1, name: 1 });
 
       res.status(200).json(result);
     } catch (error) {
@@ -91,7 +91,7 @@ class StockController implements IStockController {
         }
         const locationId = body.locationId
           ? toId(body.locationId, "Local inválido.")
-          : (await ensureDefaultLocations(session)).home._id;
+          : (await ensureDefaultLocations(session)).mainUnit._id;
         const unitCost = (await averageCost(variantId, session)) ?? product.unitCost;
 
         const [movement] = await recordMovements(

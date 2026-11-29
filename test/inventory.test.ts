@@ -7,7 +7,7 @@ import {
   validateMovement,
 } from "../src/services/inventory";
 
-const home = new Types.ObjectId();
+const mainUnit = new Types.ObjectId();
 
 test("custo por peça da produção: total do lote ÷ peças boas", () => {
   // Cenário 3: lote de R$ 60,00 que gerou 8 Normal e 4 Shiny.
@@ -31,14 +31,14 @@ test("peças por cor: ignora vazias e ids inválidos, recusa fração", () => {
 });
 
 test("movimento: quantidade inteira positiva e origem ou destino", () => {
-  assert.doesNotThrow(() => validateMovement({ type: "production", quantity: 8, toLocationId: home }));
-  assert.throws(() => validateMovement({ type: "production", quantity: 0, toLocationId: home }), /maior que zero/);
-  assert.throws(() => validateMovement({ type: "production", quantity: 2.5, toLocationId: home }), /inteiro/);
+  assert.doesNotThrow(() => validateMovement({ type: "production", quantity: 8, toLocationId: mainUnit }));
+  assert.throws(() => validateMovement({ type: "production", quantity: 0, toLocationId: mainUnit }), /maior que zero/);
+  assert.throws(() => validateMovement({ type: "production", quantity: 2.5, toLocationId: mainUnit }), /inteiro/);
   assert.throws(() => validateMovement({ type: "production", quantity: 1 }), /origem ou de destino/);
 });
 
 test("cenário 4: ajuste e perda exigem motivo", () => {
-  assert.throws(() => validateMovement({ type: "adjustment", quantity: 1, fromLocationId: home }), /motivo/);
-  assert.throws(() => validateMovement({ type: "loss", quantity: 1, fromLocationId: home, reason: "  " }), /motivo/);
-  assert.doesNotThrow(() => validateMovement({ type: "adjustment", quantity: 1, fromLocationId: home, reason: "Contagem semanal" }));
+  assert.throws(() => validateMovement({ type: "adjustment", quantity: 1, fromLocationId: mainUnit }), /motivo/);
+  assert.throws(() => validateMovement({ type: "loss", quantity: 1, fromLocationId: mainUnit, reason: "  " }), /motivo/);
+  assert.doesNotThrow(() => validateMovement({ type: "adjustment", quantity: 1, fromLocationId: mainUnit, reason: "Contagem semanal" }));
 });
