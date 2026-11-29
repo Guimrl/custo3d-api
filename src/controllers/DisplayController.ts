@@ -17,7 +17,7 @@ import {
   stockAt,
 } from "../services/inventory";
 import { ensureOwnPartner } from "../services/partners";
-import { defaultConsignmentPrice } from "../services/products";
+import { partnerConsignmentPrice } from "../services/products";
 import { cleanFees, type ResolvedItem, resolveItems, toId, writeSale } from "../services/saleWriter";
 import { round2 } from "../services/calc";
 import type { PaymentMethod } from "../types/index";
@@ -96,7 +96,7 @@ class DisplayController implements IDisplayController {
         partners.find(),
         listBalances(),
         averageCosts(),
-        products.find({}, { name: 1, variants: 1, unitCost: 1, suggestedPrice: 1, consignmentPrice: 1 }),
+        products.find({}, { name: 1, variants: 1, unitCost: 1, suggestedPrice: 1 }),
       ]);
       const variantInfo = new Map(
         productList.flatMap((product) =>
@@ -124,7 +124,7 @@ class DisplayController implements IDisplayController {
                 quantity: row.quantity,
                 unitCost,
                 unitPrice: info?.product.suggestedPrice ?? 0,
-                consignmentPrice: info?.product.consignmentPrice || defaultConsignmentPrice(info?.product.suggestedPrice),
+                consignmentPrice: partnerConsignmentPrice(info?.product.suggestedPrice, partner?.storeSharePct),
               };
             });
 
@@ -310,7 +310,7 @@ class DisplayController implements IDisplayController {
         }
         if (missing.length && body.confirmMissingStock !== true) {
           const list = missing.map((row) => `${row.item.productName} ${row.item.variantName} (há ${row.available}, vão ${row.needed})`).join("; ");
-          throw new ConflictError(`Sem estoque suficiente na Matriz: ${list}.`, {
+          throw new ConflictError(`Sem peças suficientes no estoque da Matriz: ${list}.`, {
             missing: missing.map((row) => ({
               productName: row.item.productName,
               variantName: row.item.variantName,
@@ -454,7 +454,7 @@ class DisplayController implements IDisplayController {
             return product?.suggestedPrice ?? 0;
           }
 
-          return product?.consignmentPrice || defaultConsignmentPrice(product?.suggestedPrice);
+          return partnerConsignmentPrice(product?.suggestedPrice, partner.storeSharePct);
         };
         const lines = countLines(stock, Array.isArray(body.lines) ? body.lines : [], priceOf);
 

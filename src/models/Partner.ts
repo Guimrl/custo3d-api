@@ -21,6 +21,11 @@ export interface PartnerDb {
   /** CPF ou CNPJ. */
   document?: string;
   address: PartnerAddress;
+  /**
+   * % do preço de venda que fica com o parceiro na consignação (padrão 30%).
+   * O repasse de cada peça é o preço × (1 − %). Na Matriz não se aplica.
+   */
+  storeSharePct: number;
   notes?: string;
   archived: boolean;
 }
@@ -54,6 +59,12 @@ const partnerSchema = new mongoose.Schema<PartnerDb>(
         { _id: false },
       ),
       default: () => ({}),
+    },
+    storeSharePct: {
+      type: Number,
+      default: 30,
+      min: [0, "A parte do parceiro vai de 0% a 100%."],
+      max: [100, "A parte do parceiro vai de 0% a 100%."],
     },
     notes: text,
     archived: { type: Boolean, default: false },

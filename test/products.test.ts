@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Types } from "mongoose";
 import {
   cleanVariants,
+  partnerConsignmentPrice,
   colorsFromFilaments,
   defaultConsignmentPrice,
 } from "../src/services/products";
@@ -51,4 +52,11 @@ test("cores da impressão sem repetir", () => {
     ]),
     ["#FF0000", "#00ff00"],
   );
+});
+
+test("repasse no parceiro: preço menos a parte dele", () => {
+  assert.equal(partnerConsignmentPrice(8, 30), 5.6);
+  assert.equal(partnerConsignmentPrice(25, 40), 15);
+  assert.equal(partnerConsignmentPrice(12, 0), 12);
+  assert.equal(partnerConsignmentPrice(10, undefined), 7);
 });
