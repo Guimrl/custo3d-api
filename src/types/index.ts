@@ -140,8 +140,8 @@ export interface Product {
 export type ProductDoc = Product & DbFields;
 
 // Estoque de peças prontas
-/** Unidade (filial; a Matriz é a principal), Em análise, expositor de um parceiro ou marketplace. */
-export type LocationType = "unit" | "review" | "consignment" | "marketplace";
+/** Unidade (filial; a Matriz é a principal), Em análise, expositor ou marketplace. */
+export type LocationType = "unit" | "review" | "display" | "marketplace";
 
 export interface Location {
   name: string;
@@ -155,7 +155,7 @@ export type LocationDoc = Location & DbFields;
 export type MovementType = "production" | "transfer" | "sale" | "return" | "loss" | "adjustment";
 
 /** Operação que gerou o movimento. */
-export type MovementOriginKind = "print" | "manual" | "sale" | "visit" | "review";
+export type MovementOriginKind = "print" | "manual" | "sale" | "display" | "visit" | "review";
 
 /** Entrada, saída ou transferência de peças. O saldo é a soma dos movimentos. */
 export interface StockMovement {

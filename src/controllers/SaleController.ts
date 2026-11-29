@@ -1,16 +1,15 @@
 import type { Request, Response } from "express";
 import lodash from "lodash";
 import { Types } from "mongoose";
-import products from "../models/Product";
 import sales from "../models/Sale";
 import {
-  averageCost,
   balanceOf,
   ensureDefaultLocations,
   recordMovements,
   reverseMovements,
 } from "../services/inventory";
-import { monthRange, priceSale, type SaleFee } from "../services/sales";
+import { cleanFees, type ItemRow, resolveItems, writeSale } from "../services/saleWriter";
+import { monthRange, priceSale } from "../services/sales";
 import type { MissingStock, PaymentMethod } from "../types/index";
 import { parseDate } from "../utils/dates";
 import {
@@ -32,29 +31,6 @@ const PAYMENT_METHODS: PaymentMethod[] = ["pix", "cash", "card", "other"];
 
 /** Motivo padrão do ajuste gravado quando a venda é confirmada sem estoque. */
 const MISSING_STOCK_REASON = "Venda sem estoque registrado";
-
-interface ItemInput {
-  productId?: unknown;
-  variantId?: unknown;
-  quantity?: unknown;
-  unitPrice?: unknown;
-}
-
-const toId = (value: unknown, message: string) => {
-  if (typeof value !== "string" || !Types.ObjectId.isValid(value)) {
-    throw new BadRequestError(message);
-  }
-
-  return new Types.ObjectId(value);
-};
-
-const cleanFees = (fees: unknown): SaleFee[] =>
-  (Array.isArray(fees) ? fees : [])
-    .map((fee: { name?: unknown; amount?: unknown }) => ({
-      name: String(fee?.name ?? "").trim() || "Taxa",
-      amount: Number(fee?.amount) || 0,
-    }))
-    .filter((fee) => fee.amount !== 0);
 
 class SaleController implements ISaleController {
   /** Vendas, mais recentes primeiro. `?month=2026-11` filtra o mês (pela data da venda). */
@@ -95,7 +71,7 @@ class SaleController implements ISaleController {
   post = async (req: Request, res: Response): Promise<void> => {
     try {
       const body = req.body ?? {};
-      const rows = (Array.isArray(body.items) ? body.items : []) as ItemInput[];
+      const rows = (Array.isArray(body.items) ? body.items : []) as ItemRow[];
       if (!rows.length) {
         throw new BadRequestError("A venda precisa de pelo menos um item.");
       }
@@ -106,37 +82,10 @@ class SaleController implements ISaleController {
       const result = await inTransaction(async (session) => {
         const saleId = new Types.ObjectId();
         const { mainUnit } = await ensureDefaultLocations(session);
-        const productIds = lodash.uniq(rows.map((row) => String(row.productId ?? "")));
-        const productList = await products
-          .find({ _id: { $in: productIds.filter((id) => Types.ObjectId.isValid(id)) } })
-          .session(session);
-
-        // Um por vez: dentro da transação, a sessão não aceita leituras em paralelo.
-        const items = [];
-        for (const row of rows) {
-          const productId = toId(row.productId, "Escolha o produto de cada item.");
-          const variantId = toId(row.variantId, "Escolha a cor de cada item.");
-          const product = productList.find((item) => item._id.equals(productId));
-          const variant = product?.variants.find((item) => String((item as { _id?: unknown })._id) === String(variantId));
-          if (!product || !variant) {
-            throw new BadRequestError("Produto ou cor da venda não encontrado.");
-          }
-          if (variant.archived) {
-            throw new BadRequestError(`A cor "${variant.name}" de ${product.name} está arquivada.`);
-          }
-
-          items.push({
-            productId,
-            variantId,
-            productName: product.name,
-            variantName: variant.name,
-            quantity: Number(row.quantity),
-            unitPrice: Number(row.unitPrice),
-            unitCost: (await averageCost(variantId, session)) ?? product.unitCost ?? 0,
-          });
-        }
+        const items = await resolveItems(rows, session);
         const fees = cleanFees(body.fees);
-        const priced = priceSale(items, Number(body.discount) || 0, fees);
+        // Confere as contas antes de olhar o estoque (erro de valor vem primeiro).
+        priceSale(items, Number(body.discount) || 0, fees);
 
         // Quanto falta de cada cor na Matriz (a mesma cor pode estar em dois itens).
         const missing: (MissingStock & { item: (typeof items)[number] })[] = [];
@@ -176,50 +125,22 @@ class SaleController implements ISaleController {
           )
           : [];
 
-        const movements = await recordMovements(
-          items.map((item) => ({
+        const sale = await writeSale(
+          {
+            saleId,
             date,
-            type: "sale" as const,
-            productId: item.productId,
-            variantId: item.variantId,
-            productName: item.productName,
-            variantName: item.variantName,
-            quantity: item.quantity,
-            fromLocationId: mainUnit._id,
-            toLocationId: null,
-            unitCost: item.unitCost,
-            origin: { kind: "sale" as const, id: saleId },
+            channel: "direct",
+            locationId: mainUnit._id,
+            items,
+            discount: Number(body.discount) || 0,
+            fees,
+            customer: typeof body.customer === "string" ? body.customer : "",
+            paymentMethod,
+            notes: typeof body.notes === "string" ? body.notes : "",
             userName,
-          })),
+            adjustmentMovementIds: adjustments.map((movement) => movement._id),
+          },
           session,
-        );
-
-        const [sale] = await sales.create(
-          [
-            {
-              _id: saleId,
-              date,
-              channel: "direct",
-              status: "registered",
-              customer: typeof body.customer === "string" ? body.customer : "",
-              paymentMethod,
-              locationId: mainUnit._id,
-              items: priced.items.map((row, position) => ({
-                ...row.item,
-                discount: row.discount,
-                fee: row.fee,
-                revenue: row.revenue,
-                profit: row.profit,
-                movementId: movements[position]._id,
-              })),
-              fees,
-              ...lodash.omit(priced, "items"),
-              adjustmentMovementIds: adjustments.map((movement) => movement._id),
-              notes: typeof body.notes === "string" ? body.notes : "",
-              userName,
-            },
-          ],
-          { session },
         );
 
         return sale;

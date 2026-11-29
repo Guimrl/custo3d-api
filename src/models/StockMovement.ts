@@ -55,7 +55,7 @@ const stockMovementSchema = new mongoose.Schema<StockMovementDb>(
     origin: {
       kind: {
         type: String,
-        enum: ["print", "manual", "sale", "visit", "review"],
+        enum: ["print", "manual", "sale", "display", "visit", "review"],
         required: true,
       },
       id: { type: ObjectId, default: null },

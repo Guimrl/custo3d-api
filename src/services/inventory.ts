@@ -86,6 +86,29 @@ export const listBalances = async (productId?: Types.ObjectId) =>
     { $project: { _id: 0, productId: "$_id.productId", variantId: "$_id.variantId", locationId: "$_id.locationId", quantity: 1 } },
   ]);
 
+/** Peças de cada cor num local (só as com saldo positivo), com os nomes do último movimento. */
+export const stockAt = async (locationId: Types.ObjectId, session?: ClientSession) =>
+  stockMovements
+    .aggregate<{ productId: Types.ObjectId; variantId: Types.ObjectId; productName: string; variantName: string; quantity: number }>([
+      { $match: { $or: [{ toLocationId: locationId }, { fromLocationId: locationId }] } },
+      { $sort: { createdAt: 1 } },
+      {
+        $group: {
+          _id: "$variantId",
+          productId: { $last: "$productId" },
+          productName: { $last: "$productName" },
+          variantName: { $last: "$variantName" },
+          quantity: {
+            $sum: { $cond: [{ $eq: ["$toLocationId", locationId] }, "$quantity", { $multiply: ["$quantity", -1] }] },
+          },
+        },
+      },
+      { $match: { quantity: { $gt: 0 } } },
+      { $sort: { productName: 1, variantName: 1 } },
+      { $project: { _id: 0, variantId: "$_id", productId: 1, productName: 1, variantName: 1, quantity: 1 } },
+    ])
+    .session(session ?? null);
+
 /** Quantidade total de cada cor, somando todos os locais. */
 export const totalsByVariant = async (productId: Types.ObjectId, session?: ClientSession) => {
   const rows = await stockMovements

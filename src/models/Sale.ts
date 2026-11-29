@@ -31,6 +31,12 @@ export interface SaleDb {
   paymentMethod?: PaymentMethod | null;
   /** Local de onde as peças saíram (a Matriz, na venda direta). */
   locationId: Types.ObjectId;
+  /** Venda que saiu de um expositor (contagem): o parceiro e o expositor da época. */
+  partnerId?: Types.ObjectId | null;
+  partnerName?: string;
+  displayId?: Types.ObjectId | null;
+  displayName?: string;
+  displayCountId?: Types.ObjectId | null;
   items: SaleItemDb[];
   fees: { name: string; amount: number }[];
   subtotal: number;
@@ -83,6 +89,11 @@ const saleSchema = new mongoose.Schema<SaleDb>(
     customer: { type: String, trim: true },
     paymentMethod: { type: String, enum: ["pix", "cash", "card", "other", null], default: null },
     locationId: { type: ObjectId, ref: "locations", required: true },
+    partnerId: { type: ObjectId, ref: "partners", default: null },
+    partnerName: { type: String, default: "" },
+    displayId: { type: ObjectId, ref: "displays", default: null },
+    displayName: { type: String, default: "" },
+    displayCountId: { type: ObjectId, ref: "displaycounts", default: null },
     items: {
       type: [saleItemSchema],
       validate: { validator: (items: unknown[]) => items.length > 0, message: "A venda precisa de pelo menos um item." },
@@ -108,6 +119,7 @@ const saleSchema = new mongoose.Schema<SaleDb>(
 saleSchema.index({ date: -1 });
 saleSchema.index({ status: 1, date: -1 });
 saleSchema.index({ "items.productId": 1 });
+saleSchema.index({ displayId: 1, date: -1 });
 
 const sales = mongoose.model("sales", saleSchema);
 

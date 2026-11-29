@@ -7,8 +7,8 @@ export interface LocationDb {
   type: LocationType;
   /** A unidade matriz (filial principal): recebe a produção e os ajustes. */
   main: boolean;
-  /** Parceiro dono do expositor (fase C). */
-  partnerId?: Types.ObjectId | null;
+  /** Expositor que este local representa (tipo display). */
+  displayId?: Types.ObjectId | null;
 }
 
 /**
@@ -20,11 +20,11 @@ const locationSchema = new mongoose.Schema<LocationDb>(
     name: { type: String, required: true, trim: true },
     type: {
       type: String,
-      enum: ["unit", "review", "consignment", "marketplace"],
+      enum: ["unit", "review", "display", "marketplace"],
       required: true,
     },
     main: { type: Boolean, default: false },
-    partnerId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    displayId: { type: mongoose.Schema.Types.ObjectId, default: null },
   },
   schemaOptions,
 );
