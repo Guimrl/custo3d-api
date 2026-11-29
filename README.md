@@ -81,6 +81,19 @@ Erros sempre vêm como `{ "message": "..." }`: 400 dados inválidos, 401 sem log
 | POST   | `/sales`                | Venda direta da Matriz; sem estoque responde 409 (reenviar com `confirmMissingStock`) |
 | POST   | `/sales/:id/cancel`     | Cancela com motivo: status cancelada e estorno dos movimentos                 |
 | GET    | `/reports?from=AAAA-MM&to=AAAA-MM&stalledDays=60` | Mais vendidos, mês a mês, perdas, produtos parados e valor parado por local |
+| GET    | `/partners`             | Parceiros, a Matriz primeiro (criada na primeira vez); `?all=true` inclui os arquivados |
+| POST   | `/partners`             | Cadastra parceiro com contato e endereço |
+| PUT    | `/partners/:id`         | Edita; `archived: true` arquiva (só sem expositores) |
+| DELETE | `/partners/:id`         | Exclui parceiro que nunca teve expositor |
+| GET    | `/displays`             | Expositores com parceiro, peças de cada cor e valor a custo e a preço de venda |
+| GET    | `/displays/:id/history` | Contagens e movimentos do expositor |
+| POST   | `/displays`             | Cadastra expositor (com local de estoque próprio); sem parceiro, fica com a Matriz |
+| PUT    | `/displays/:id`         | Nome, foto e observações |
+| DELETE | `/displays/:id`         | Exclui (sem histórico) ou arquiva (vazio) |
+| POST   | `/displays/:id/stock`   | `add` sai da Matriz para o expositor, `remove` volta para a Matriz; 409 se faltar na Matriz (`confirmMissingStock` grava ajuste) |
+| POST   | `/displays/:id/transfer`| Passa peças para outro expositor (`toDisplayId`, `items`) |
+| POST   | `/displays/:id/assign`  | Muda de parceiro; com peças, 409 `needsCount` sem contagem nas últimas 24 h |
+| POST   | `/displays/:id/counts`  | Contagem: o que faltou vira venda direta (Matriz) ou consignada (parceiro, pelo repasse) |
 | GET    | `/uploads/status`       | `{ "enabled", "maxBytes" }`: se o envio ao ImgBB está configurado             |
 | POST   | `/uploads/image`        | `{ "image": "data:image/...;base64,...", "name" }` → `{ "url", "thumbUrl" }`  |
 
