@@ -80,6 +80,7 @@ Erros sempre vêm como `{ "message": "..." }`: 400 dados inválidos, 401 sem log
 | GET    | `/sales/:id`            | Uma venda com os itens e valores congelados                                   |
 | POST   | `/sales`                | Venda direta da Matriz; sem estoque responde 409 (reenviar com `confirmMissingStock`) |
 | POST   | `/sales/:id/cancel`     | Cancela com motivo: status cancelada e estorno dos movimentos                 |
+| GET    | `/reports?from=AAAA-MM&to=AAAA-MM&stalledDays=60` | Mais vendidos, mês a mês, perdas, produtos parados e valor parado por local |
 | GET    | `/uploads/status`       | `{ "enabled", "maxBytes" }`: se o envio ao ImgBB está configurado             |
 | POST   | `/uploads/image`        | `{ "image": "data:image/...;base64,...", "name" }` → `{ "url", "thumbUrl" }`  |
 
