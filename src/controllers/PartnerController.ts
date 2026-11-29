@@ -13,7 +13,7 @@ interface IPartnerController {
 }
 
 /** Campos que o front pode gravar (own é só da Matriz, criada pela API). */
-const EDITABLE = ["name", "contactName", "phone", "email", "document", "address", "notes", "archived"];
+const EDITABLE = ["name", "contactName", "phone", "email", "document", "address", "storeSharePct", "notes", "archived"];
 
 const cleanBody = (body: unknown) => lodash.pick(withoutMetaFields(body), EDITABLE);
 

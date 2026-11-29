@@ -18,6 +18,13 @@ export const DEFAULT_VARIANT_NAME = "Padrão";
 export const defaultConsignmentPrice = (suggestedPrice: unknown): number =>
   round2(Number(suggestedPrice || 0) * (1 - STORE_SHARE));
 
+/** Repasse por peça num parceiro: preço × (1 − parte do parceiro). */
+export const partnerConsignmentPrice = (suggestedPrice: unknown, storeSharePct: unknown): number => {
+  const share = Number(storeSharePct);
+
+  return round2(Number(suggestedPrice || 0) * (1 - (Number.isFinite(share) ? share : STORE_SHARE * 100) / 100));
+};
+
 interface VariantRow extends Omit<ProductVariant, "id"> {
   _id?: Types.ObjectId;
 }
