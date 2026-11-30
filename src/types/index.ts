@@ -132,6 +132,8 @@ export interface Product {
   consignmentPrice: number;
   /** Impressão de onde o produto foi criado ("Transformar em produto"). */
   sourcePrintId?: string | null;
+  /** Como o custo por peça foi calculado (botão "Calcular" do cadastro). */
+  costSheet?: Record<string, unknown> | null;
   /** Pelo menos uma; sem cor informada, nasce a "Padrão". */
   variants: ProductVariant[];
   archived?: boolean;
