@@ -18,6 +18,26 @@ export const DEFAULT_VARIANT_NAME = "Padrão";
 export const defaultConsignmentPrice = (suggestedPrice: unknown): number =>
   round2(Number(suggestedPrice || 0) * (1 - STORE_SHARE));
 
+/**
+ * Peças que já existem de cada cor, informadas no cadastro: `[{ name, quantity }]`
+ * pelo nome da cor (a cor nova ainda não tem id). Zero ou vazio sai.
+ */
+export const cleanInitialStock = (rows: unknown): { name: string; quantity: number }[] =>
+  (Array.isArray(rows) ? rows : [])
+    .map((row: { name?: unknown; quantity?: unknown }) => ({ name: String(row?.name ?? "").trim(), quantity: Number(row?.quantity) || 0 }))
+    .filter((row) => row.name && row.quantity !== 0)
+    .map((row) => {
+      if (!Number.isInteger(row.quantity) || row.quantity < 0) {
+        throw new BadRequestError(`A quantidade em estoque de "${row.name}" precisa ser um número inteiro.`);
+      }
+
+      return row;
+    });
+
+/** Preço sugerido ao parceiro; sem ele, o preço de venda direta. */
+export const partnerShelfPrice = (product?: { partnerPrice?: number | null; suggestedPrice?: number | null } | null): number =>
+  Number(product?.partnerPrice) || Number(product?.suggestedPrice) || 0;
+
 /** Repasse por peça num parceiro: preço × (1 − parte do parceiro). */
 export const partnerConsignmentPrice = (suggestedPrice: unknown, storeSharePct: unknown): number => {
   const share = Number(storeSharePct);

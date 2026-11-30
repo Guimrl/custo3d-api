@@ -12,6 +12,9 @@ export interface DisplayCountLine {
   remaining: number;
   /** expected − remaining: viram venda. */
   sold: number;
+  /** Preço pago pelo cliente (no parceiro, o que ele cobrou). */
+  shelfPrice: number;
+  /** O que fica conosco por peça (o repasse, num parceiro). */
   unitPrice: number;
 }
 
@@ -23,6 +26,8 @@ export interface DisplayCountDb {
   partnerName: string;
   /** Parceiro próprio (Matriz): o vendido é venda direta; senão, consignada. */
   own: boolean;
+  /** Parte do parceiro (%) usada no repasse; 0 na Matriz. */
+  storeSharePct: number;
   lines: DisplayCountLine[];
   /** Venda gerada pelo que faltou (null se nada vendeu). */
   saleId?: Types.ObjectId | null;
@@ -45,6 +50,7 @@ const displayCountSchema = new mongoose.Schema<DisplayCountDb>(
     partnerId: { type: ObjectId, ref: "partners", required: true },
     partnerName: { type: String, required: true },
     own: { type: Boolean, default: false },
+    storeSharePct: { type: Number, default: 0 },
     lines: [
       {
         _id: false,
@@ -55,6 +61,7 @@ const displayCountSchema = new mongoose.Schema<DisplayCountDb>(
         expected: { type: Number, required: true },
         remaining: { type: Number, required: true },
         sold: { type: Number, required: true },
+        shelfPrice: { type: Number, default: 0 },
         unitPrice: { type: Number, default: 0 },
       },
     ],

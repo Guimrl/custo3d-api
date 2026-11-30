@@ -21,6 +21,7 @@ export interface StockLine {
 export interface CountedLine {
   variantId?: unknown;
   remaining?: unknown;
+  /** Preço pelo qual a peça foi vendida ao cliente (na Matriz ou no parceiro). */
   unitPrice?: unknown;
 }
 
@@ -28,8 +29,11 @@ export interface CountedLine {
  * Cruza o estoque do expositor com o que sobrou na contagem. Toda cor com
  * peças precisa ser contada; sobrar mais do que havia é recusado (as peças
  * que faltam no sistema entram antes, por "Adicionar").
+ *
+ * `priceOf` dá o preço de venda padrão da cor (o cliente pagou); `keepPct` é
+ * a parte que fica conosco: 100 na Matriz, 100 − parte do parceiro nele.
  */
-export const countLines = <T extends StockLine>(stock: T[], counted: CountedLine[], priceOf: (line: T) => number) => {
+export const countLines = <T extends StockLine>(stock: T[], counted: CountedLine[], priceOf: (line: T) => number, keepPct = 100) => {
   const byVariant = new Map(counted.map((row) => [String(row.variantId ?? ""), row]));
 
   return stock
@@ -55,7 +59,10 @@ export const countLines = <T extends StockLine>(stock: T[], counted: CountedLine
         expected: line.quantity,
         remaining,
         sold: line.quantity - remaining,
-        unitPrice: price,
+        /** Preço pago pelo cliente. */
+        shelfPrice: price,
+        /** O que fica conosco por peça (o repasse, num parceiro). */
+        unitPrice: Math.round(price * keepPct) / 100,
       };
     });
 };

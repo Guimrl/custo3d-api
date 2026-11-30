@@ -40,7 +40,9 @@ const productSchema = new mongoose.Schema<ProductType>(
     photoUrl,
     unitCost: numberField(), // custo de referência por peça (R$)
     suggestedPrice: numberField(), // preço de venda ao cliente (R$)
-    consignmentPrice: numberField(), // repasse padrão por peça na consignação (R$)
+    consignmentPrice: numberField(), // antigo: o repasse agora vem da parte do parceiro (Parceiros)
+    // Preço sugerido ao parceiro (R$): ele pode vender por outro; vazio = o preço de venda.
+    partnerPrice: numberField(),
     sourcePrintId: { type: mongoose.Schema.Types.ObjectId, ref: "prints", default: null },
     // Ficha de custo: como o custo por peça foi calculado (máquina, tempo,
     // filamentos, materiais e o detalhamento), congelada no dia da conta.

@@ -45,3 +45,10 @@ test("linhas de movimento: junta a mesma cor e recusa quantidade inválida", () 
   );
   assert.throws(() => cleanMoveRows([{ productId: "p1", variantId: "n", quantity: -1 }]), /inteiro/);
 });
+
+test("contagem no parceiro: o repasse sai do preço que ele cobrou", () => {
+  const lines = countLines(stock, [{ variantId: "n", remaining: 4, unitPrice: 15 }, { variantId: "s", remaining: 3 }], price, 70);
+
+  assert.deepEqual([lines[0].sold, lines[0].shelfPrice, lines[0].unitPrice], [1, 15, 10.5]);
+  assert.deepEqual([lines[1].sold, lines[1].shelfPrice, lines[1].unitPrice], [0, 15, 10.5]);
+});
