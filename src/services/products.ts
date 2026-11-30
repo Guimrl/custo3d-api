@@ -34,6 +34,27 @@ export const cleanInitialStock = (rows: unknown): { name: string; quantity: numb
       return row;
     });
 
+/**
+ * Quantidade desejada no estoque da Matriz por cor, informada no cadastro:
+ * `[{ name, quantity }]` (pelo nome, porque a cor nova ainda não tem id).
+ * Zero vale (zerar a cor).
+ */
+export const cleanStockTargets = (rows: unknown): { name: string; quantity: number }[] =>
+  (Array.isArray(rows) ? rows : [])
+    .map((row: { name?: unknown; quantity?: unknown }) => ({ name: String(row?.name ?? "").trim(), quantity: row?.quantity }))
+    .filter((row) => row.name && row.quantity !== "" && row.quantity !== null && row.quantity !== undefined)
+    .map((row) => {
+      const quantity = Number(row.quantity);
+      if (!Number.isInteger(quantity) || quantity < 0) {
+        throw new BadRequestError(`A quantidade em estoque de "${row.name}" precisa ser um número inteiro, zero ou mais.`);
+      }
+
+      return { name: row.name, quantity };
+    });
+
+/** Mudança de estoque para chegar na quantidade desejada: + entra, − sai, 0 nada. */
+export const stockDifference = (current: number, target: number) => target - current;
+
 /** Preço sugerido ao parceiro; sem ele, o preço de venda direta. */
 export const partnerShelfPrice = (product?: { partnerPrice?: number | null; suggestedPrice?: number | null } | null): number =>
   Number(product?.partnerPrice) || Number(product?.suggestedPrice) || 0;
