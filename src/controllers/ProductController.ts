@@ -3,12 +3,14 @@ import { Types } from "mongoose";
 import products from "../models/Product";
 import prints from "../models/Print";
 import stockMovements from "../models/StockMovement";
-import { ensureDefaultLocations, recordMovements, totalsByVariant } from "../services/inventory";
+import { averageCost, balanceOf, ensureDefaultLocations, recordMovements, totalsByVariant } from "../services/inventory";
 import { inTransaction } from "../utils/transaction";
 import type { ClientSession } from "mongoose";
 import { round2 } from "../services/calc";
 import {
   cleanInitialStock,
+  cleanStockTargets,
+  stockDifference,
   cleanVariants,
   colorsFromFilaments,
   defaultConsignmentPrice,
@@ -38,6 +40,7 @@ const parseBody = (body: unknown, isNew: boolean) => {
   const data = withoutMetaFields(body);
   delete data.sourcePrintId; // só a rota "transformar impressão" define a origem
   delete data.initialStock; // vira movimento de estoque, não campo do produto
+  delete data.stockTargets;
 
   if (isNew || "variants" in data) {
     data.variants = cleanVariants(data.variants);
@@ -124,6 +127,55 @@ const recordInitialStock = async (
   );
 };
 
+/**
+ * Quantidade de cada cor no estoque da Matriz informada no cadastro (nova ou
+ * já existente): grava o ajuste de entrada ou de saída que leva o saldo até
+ * ela, com o motivo "de X para Y". O histórico fica em Movimentos.
+ */
+const recordStockTargets = async (
+  product: InstanceType<typeof products>,
+  targets: { name: string; quantity: number }[],
+  session: ClientSession,
+  userName?: string,
+) => {
+  if (!targets.length) {
+    return;
+  }
+  const { mainUnit } = await ensureDefaultLocations(session);
+  const movements = [];
+  // Um por vez: dentro da transação, a sessão não aceita leituras em paralelo.
+  for (const target of targets) {
+    const variant = product.variants.find((item) => item.name.toLowerCase() === target.name.toLowerCase());
+    if (!variant) {
+      throw new BadRequestError(`A cor "${target.name}" não existe no produto.`);
+    }
+    const variantId = (variant as unknown as { _id: Types.ObjectId })._id;
+    const current = await balanceOf(variantId, mainUnit._id, session);
+    const difference = stockDifference(current, target.quantity);
+    if (!difference) {
+      continue;
+    }
+    movements.push({
+      date: new Date(),
+      type: "adjustment" as const,
+      productId: product._id,
+      variantId,
+      productName: product.name,
+      variantName: variant.name,
+      quantity: Math.abs(difference),
+      fromLocationId: difference < 0 ? mainUnit._id : null,
+      toLocationId: difference > 0 ? mainUnit._id : null,
+      unitCost: (await averageCost(variantId, session)) ?? product.unitCost ?? 0,
+      reason: `Quantidade ajustada no cadastro do produto (de ${current} para ${target.quantity})`,
+      origin: { kind: "manual" as const, id: null },
+      userName,
+    });
+  }
+  if (movements.length) {
+    await recordMovements(movements, session);
+  }
+};
+
 class ProductController implements IProductController {
   /** Ativos por padrão; `?all=true` inclui os arquivados. */
   findAll = async (req: Request, res: Response): Promise<void> => {
@@ -166,6 +218,7 @@ class ProductController implements IProductController {
           session,
           req.user?.name,
         );
+        await recordStockTargets(product, cleanStockTargets(req.body?.stockTargets), session, req.user?.name);
 
         return product;
       });
@@ -236,6 +289,7 @@ class ProductController implements IProductController {
           throw new NotFoundError("Produto não encontrado.");
         }
         await recordInitialStock(product, initialStock, newVariantNames, session, req.user?.name);
+        await recordStockTargets(product, cleanStockTargets(req.body?.stockTargets), session, req.user?.name);
 
         return product;
       });

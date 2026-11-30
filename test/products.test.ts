@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { Types } from "mongoose";
 import {
   cleanInitialStock,
+  cleanStockTargets,
+  stockDifference,
   cleanVariants,
   partnerConsignmentPrice,
   colorsFromFilaments,
@@ -67,4 +69,12 @@ test("estoque inicial do cadastro: por nome da cor, sem zeros", () => {
   assert.deepEqual(cleanInitialStock(undefined), []);
   assert.throws(() => cleanInitialStock([{ name: "Normal", quantity: 1.5 }]), /inteiro/);
   assert.throws(() => cleanInitialStock([{ name: "Normal", quantity: -2 }]), /inteiro/);
+});
+
+test("quantidade no cadastro: zero vale, vazio não; a diferença vira entrada ou saída", () => {
+  assert.deepEqual(cleanStockTargets([{ name: "Rosa", quantity: 4 }, { name: "Preto", quantity: 0 }, { name: "Azul", quantity: "" }]), [{ name: "Rosa", quantity: 4 }, { name: "Preto", quantity: 0 }]);
+  assert.throws(() => cleanStockTargets([{ name: "Rosa", quantity: -1 }]), /inteiro/);
+  assert.equal(stockDifference(0, 4), 4);
+  assert.equal(stockDifference(6, 4), -2);
+  assert.equal(stockDifference(4, 4), 0);
 });
