@@ -42,6 +42,9 @@ const productSchema = new mongoose.Schema<ProductType>(
     suggestedPrice: numberField(), // preço de venda ao cliente (R$)
     consignmentPrice: numberField(), // repasse padrão por peça na consignação (R$)
     sourcePrintId: { type: mongoose.Schema.Types.ObjectId, ref: "prints", default: null },
+    // Ficha de custo: como o custo por peça foi calculado (máquina, tempo,
+    // filamentos, materiais e o detalhamento), congelada no dia da conta.
+    costSheet: { type: mongoose.Schema.Types.Mixed, default: null },
     variants: {
       type: [variantSchema],
       validate: {
