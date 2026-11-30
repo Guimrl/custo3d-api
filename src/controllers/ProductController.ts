@@ -3,9 +3,12 @@ import { Types } from "mongoose";
 import products from "../models/Product";
 import prints from "../models/Print";
 import stockMovements from "../models/StockMovement";
-import { totalsByVariant } from "../services/inventory";
+import { ensureDefaultLocations, recordMovements, totalsByVariant } from "../services/inventory";
+import { inTransaction } from "../utils/transaction";
+import type { ClientSession } from "mongoose";
 import { round2 } from "../services/calc";
 import {
+  cleanInitialStock,
   cleanVariants,
   colorsFromFilaments,
   defaultConsignmentPrice,
@@ -34,6 +37,7 @@ interface IProductController {
 const parseBody = (body: unknown, isNew: boolean) => {
   const data = withoutMetaFields(body);
   delete data.sourcePrintId; // só a rota "transformar impressão" define a origem
+  delete data.initialStock; // vira movimento de estoque, não campo do produto
 
   if (isNew || "variants" in data) {
     data.variants = cleanVariants(data.variants);
@@ -73,6 +77,53 @@ const guardVariantChanges = async (productId: string, variants: { _id?: unknown;
   }
 };
 
+/** Motivo do ajuste de entrada das peças informadas no cadastro. */
+const INITIAL_STOCK_REASON = "Estoque informado no cadastro do produto";
+
+/**
+ * Peças que já existem, informadas no cadastro: entram no estoque da Matriz
+ * como ajuste de entrada, pelo custo do produto. Só para cor nova (sem
+ * histórico); depois disso, quantidade muda por ajuste ou produção.
+ */
+const recordInitialStock = async (
+  product: InstanceType<typeof products>,
+  rows: { name: string; quantity: number }[],
+  newVariantNames: Set<string>,
+  session: ClientSession,
+  userName?: string,
+) => {
+  const movements = rows.map((row) => {
+    const variant = product.variants.find((item) => item.name.toLowerCase() === row.name.toLowerCase());
+    if (!variant || !newVariantNames.has(variant.name.toLowerCase())) {
+      throw new BadRequestError(`Quantidade inicial só vale para cor nova. Para "${row.name}", use Ajustar estoque.`);
+    }
+
+    return row.quantity ? { variant, quantity: row.quantity } : null;
+  }).filter((row) => row !== null);
+  if (!movements.length) {
+    return;
+  }
+  const { mainUnit } = await ensureDefaultLocations(session);
+  await recordMovements(
+    movements.map(({ variant, quantity }) => ({
+      date: new Date(),
+      type: "adjustment" as const,
+      productId: product._id,
+      variantId: (variant as unknown as { _id: Types.ObjectId })._id,
+      productName: product.name,
+      variantName: variant.name,
+      quantity,
+      fromLocationId: null,
+      toLocationId: mainUnit._id,
+      unitCost: product.unitCost ?? 0,
+      reason: INITIAL_STOCK_REASON,
+      origin: { kind: "manual" as const, id: null },
+      userName,
+    })),
+    session,
+  );
+};
+
 class ProductController implements IProductController {
   /** Ativos por padrão; `?all=true` inclui os arquivados. */
   findAll = async (req: Request, res: Response): Promise<void> => {
@@ -104,7 +155,20 @@ class ProductController implements IProductController {
 
   post = async (req: Request, res: Response): Promise<void> => {
     try {
-      const result = await products.create(parseBody(req.body, true));
+      const initialStock = cleanInitialStock(req.body?.initialStock);
+      const data = parseBody(req.body, true);
+      const result = await inTransaction(async (session) => {
+        const [product] = await products.create([data], { session });
+        await recordInitialStock(
+          product,
+          initialStock,
+          new Set(product.variants.map((variant) => variant.name.toLowerCase())),
+          session,
+          req.user?.name,
+        );
+
+        return product;
+      });
 
       res.status(201).json(result);
     } catch (error) {
@@ -151,18 +215,30 @@ class ProductController implements IProductController {
 
   update = async (req: Request, res: Response): Promise<void> => {
     try {
+      const initialStock = cleanInitialStock(req.body?.initialStock);
       const data = parseBody(req.body, false);
       if (Array.isArray(data.variants)) {
         await guardVariantChanges(String(req.params.id), data.variants);
       }
-      const result = await products.findByIdAndUpdate(
-        req.params.id,
-        { $set: data },
-        { new: true, runValidators: true },
+      // Cores novas nesta edição (sem id): só elas aceitam quantidade inicial.
+      const newVariantNames = new Set(
+        (Array.isArray(data.variants) ? (data.variants as { _id?: unknown; name: string }[]) : [])
+          .filter((variant) => !variant._id)
+          .map((variant) => variant.name.toLowerCase()),
       );
-      if (!result) {
-        throw new NotFoundError("Produto não encontrado.");
-      }
+      const result = await inTransaction(async (session) => {
+        const product = await products.findByIdAndUpdate(
+          req.params.id,
+          { $set: data },
+          { new: true, runValidators: true, session },
+        );
+        if (!product) {
+          throw new NotFoundError("Produto não encontrado.");
+        }
+        await recordInitialStock(product, initialStock, newVariantNames, session, req.user?.name);
+
+        return product;
+      });
 
       res.status(200).json(result);
     } catch (error) {

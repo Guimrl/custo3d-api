@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Types } from "mongoose";
 import {
+  cleanInitialStock,
   cleanVariants,
   partnerConsignmentPrice,
   colorsFromFilaments,
@@ -59,4 +60,11 @@ test("repasse no parceiro: preço menos a parte dele", () => {
   assert.equal(partnerConsignmentPrice(25, 40), 15);
   assert.equal(partnerConsignmentPrice(12, 0), 12);
   assert.equal(partnerConsignmentPrice(10, undefined), 7);
+});
+
+test("estoque inicial do cadastro: por nome da cor, sem zeros", () => {
+  assert.deepEqual(cleanInitialStock([{ name: " Normal ", quantity: 5 }, { name: "Shiny", quantity: 0 }, { name: "", quantity: 3 }]), [{ name: "Normal", quantity: 5 }]);
+  assert.deepEqual(cleanInitialStock(undefined), []);
+  assert.throws(() => cleanInitialStock([{ name: "Normal", quantity: 1.5 }]), /inteiro/);
+  assert.throws(() => cleanInitialStock([{ name: "Normal", quantity: -2 }]), /inteiro/);
 });

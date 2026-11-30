@@ -17,7 +17,7 @@ import {
   stockAt,
 } from "../services/inventory";
 import { ensureOwnPartner } from "../services/partners";
-import { partnerConsignmentPrice } from "../services/products";
+import { partnerConsignmentPrice, partnerShelfPrice } from "../services/products";
 import { cleanFees, type ResolvedItem, resolveItems, toId, writeSale } from "../services/saleWriter";
 import { round2 } from "../services/calc";
 import type { PaymentMethod } from "../types/index";
@@ -96,7 +96,7 @@ class DisplayController implements IDisplayController {
         partners.find(),
         listBalances(),
         averageCosts(),
-        products.find({}, { name: 1, variants: 1, unitCost: 1, suggestedPrice: 1 }),
+        products.find({}, { name: 1, variants: 1, unitCost: 1, suggestedPrice: 1, partnerPrice: 1 }),
       ]);
       const variantInfo = new Map(
         productList.flatMap((product) =>
@@ -124,7 +124,8 @@ class DisplayController implements IDisplayController {
                 quantity: row.quantity,
                 unitCost,
                 unitPrice: info?.product.suggestedPrice ?? 0,
-                consignmentPrice: partnerConsignmentPrice(info?.product.suggestedPrice, partner?.storeSharePct),
+                partnerPrice: partnerShelfPrice(info?.product),
+                consignmentPrice: partnerConsignmentPrice(partnerShelfPrice(info?.product), partner?.storeSharePct),
               };
             });
 
@@ -132,6 +133,7 @@ class DisplayController implements IDisplayController {
             ...display.toJSON(),
             partnerName: partner?.name ?? "",
             partnerOwn: partner?.own ?? false,
+            partnerSharePct: partner?.own ? 0 : (partner?.storeSharePct ?? 30),
             stock: lodash.sortBy(stock, ["productName", "variantName"]),
             pieces: lodash.sumBy(stock, "quantity"),
             costValue: round2(lodash.sumBy(stock, (row) => row.quantity * row.unitCost)),
@@ -450,13 +452,11 @@ class DisplayController implements IDisplayController {
         const priceOf = (line: (typeof stock)[number]) => {
           const product = productList.find((item) => item._id.equals(line.productId));
 
-          if (partner.own) {
-            return product?.suggestedPrice ?? 0;
-          }
-
-          return partnerConsignmentPrice(product?.suggestedPrice, partner.storeSharePct);
+          return partner.own ? (product?.suggestedPrice ?? 0) : partnerShelfPrice(product);
         };
-        const lines = countLines(stock, Array.isArray(body.lines) ? body.lines : [], priceOf);
+        // Na Matriz fica tudo; no parceiro, o preço que ele cobrou menos a parte dele.
+        const storeSharePct = partner.own ? 0 : (partner.storeSharePct ?? 30);
+        const lines = countLines(stock, Array.isArray(body.lines) ? body.lines : [], priceOf, 100 - storeSharePct);
 
         const countId = new Types.ObjectId();
         const sold = lines.filter((line) => line.sold > 0);
@@ -496,6 +496,7 @@ class DisplayController implements IDisplayController {
               partnerId: partner._id,
               partnerName: partner.name,
               own: partner.own,
+              storeSharePct,
               lines: lines.map((line) => ({
                 productId: line.line.productId,
                 variantId: line.line.variantId,
@@ -504,6 +505,7 @@ class DisplayController implements IDisplayController {
                 expected: line.expected,
                 remaining: line.remaining,
                 sold: line.sold,
+                shelfPrice: line.shelfPrice,
                 unitPrice: line.unitPrice,
               })),
               saleId: sale?._id ?? null,

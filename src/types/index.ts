@@ -130,6 +130,8 @@ export interface Product {
   suggestedPrice: number;
   /** Repasse padrão por peça na consignação (R$). Padrão: 70% do preço. */
   consignmentPrice: number;
+  /** Preço sugerido ao parceiro (R$); 0 = o preço de venda. Ele pode vender por outro. */
+  partnerPrice?: number;
   /** Impressão de onde o produto foi criado ("Transformar em produto"). */
   sourcePrintId?: string | null;
   /** Como o custo por peça foi calculado (botão "Calcular" do cadastro). */
