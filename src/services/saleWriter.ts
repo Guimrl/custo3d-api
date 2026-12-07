@@ -10,13 +10,27 @@ import sales from "../models/Sale";
 import type { PaymentMethod, SaleChannel } from "../types/index";
 import { BadRequestError } from "../utils/handleError";
 import { averageCost, recordMovements } from "./inventory";
+import { splitComboAmount } from "./combos";
 import { priceSale, type SaleFee } from "./sales";
+
+/** De qual combo da venda o item veio (vazio = produto avulso). */
+export interface ComboRef {
+  comboId: Types.ObjectId;
+  comboName: string;
+  /** Posição do combo na venda: separa dois combos iguais na mesma venda. */
+  comboKey: number;
+  /** Quantos combos. */
+  comboQuantity: number;
+}
 
 export interface ItemRow {
   productId?: unknown;
   variantId?: unknown;
   quantity?: unknown;
   unitPrice?: unknown;
+  /** Só no combo: a cor escolhida para cada item sem cor fixa, pela posição do item. */
+  choices?: unknown;
+  combo?: ComboRef;
 }
 
 export const toId = (value: unknown, message: string) => {
@@ -47,7 +61,62 @@ export interface ResolvedItem {
   unitCost: number;
   suggestedPrice: number;
   consignmentPrice: number;
+  combo?: ComboRef;
 }
+
+/**
+ * Troca cada linha de combo pelos itens dele: quantidade de cada item ×
+ * quantidade de combos, a cor fixa ou a escolhida (`choices`) e o preço do
+ * combo dividido pelo preço avulso de cada item. Linhas de produto avulso
+ * passam iguais.
+ */
+export const expandCombos = async (rows: ItemRow[], session: ClientSession): Promise<ItemRow[]> => {
+  const ids = lodash.uniq(rows.map((row) => String(row.productId ?? ""))).filter((id) => Types.ObjectId.isValid(id));
+  const combos = await products.find({ _id: { $in: ids }, kind: "combo" }).session(session);
+  if (!combos.length) {
+    return rows;
+  }
+  const componentIds = lodash.uniq(combos.flatMap((combo) => (combo.components ?? []).map((component) => String(component.productId))));
+  const parts = await products.find({ _id: { $in: componentIds } }).session(session);
+
+  return rows.flatMap((row, position) => {
+    const combo = combos.find((item) => String(item._id) === String(row.productId));
+    if (!combo) {
+      return [row];
+    }
+    const comboQuantity = Number(row.quantity);
+    if (!Number.isInteger(comboQuantity) || comboQuantity <= 0) {
+      throw new BadRequestError(`Informe quantos combos "${combo.name}".`);
+    }
+    const choices = (row.choices && typeof row.choices === "object" ? row.choices : {}) as Record<string, unknown>;
+    const components = combo.components ?? [];
+    const amounts = splitComboAmount(
+      components.map((component) => ({
+        quantity: component.quantity,
+        listPrice: parts.find((part) => part._id.equals(component.productId as Types.ObjectId))?.suggestedPrice ?? 0,
+      })),
+      comboQuantity,
+      Number(row.unitPrice) || 0,
+    );
+
+    return components.map((component, index) => {
+      const part = parts.find((item) => item._id.equals(component.productId as Types.ObjectId));
+      const variantId = component.variantId ?? choices[String(index)];
+      if (!variantId) {
+        throw new BadRequestError(`Escolha a cor de "${part?.name ?? "item"}" no combo "${combo.name}".`);
+      }
+      const quantity = component.quantity * comboQuantity;
+
+      return {
+        productId: component.productId,
+        variantId,
+        quantity,
+        unitPrice: amounts[index] / quantity,
+        combo: { comboId: combo._id, comboName: combo.name, comboKey: position, comboQuantity },
+      };
+    });
+  });
+};
 
 /**
  * Confere produto e cor de cada linha e traz nomes, preços e o custo médio.
@@ -72,6 +141,9 @@ export const resolveItems = async (
     if (!product || !variant) {
       throw new BadRequestError("Produto ou cor não encontrado.");
     }
+    if (product.kind === "combo") {
+      throw new BadRequestError(`"${product.name}" é um combo: ele não tem estoque próprio. Movimente as peças de cada item.`);
+    }
     if (variant.archived && !allowArchived) {
       throw new BadRequestError(`A cor "${variant.name}" de ${product.name} está arquivada.`);
     }
@@ -86,6 +158,7 @@ export const resolveItems = async (
       unitCost: (await averageCost(variantId, session)) ?? product.unitCost ?? 0,
       suggestedPrice: product.suggestedPrice ?? 0,
       consignmentPrice: product.consignmentPrice ?? 0,
+      combo: row.combo,
     });
   }
 
@@ -154,6 +227,7 @@ export const writeSale = async (input: SaleToWrite, session: ClientSession) => {
         displayCountId: input.displayCountId ?? null,
         items: priced.items.map((row, position) => ({
           ...lodash.pick(row.item, ["productId", "variantId", "productName", "variantName", "quantity", "unitPrice", "unitCost"]),
+          ...(row.item.combo ?? {}),
           discount: row.discount,
           fee: row.fee,
           revenue: row.revenue,

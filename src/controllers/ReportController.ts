@@ -7,6 +7,7 @@ import sales from "../models/Sale";
 import stockMovements from "../models/StockMovement";
 import { round2 } from "../services/calc";
 import { averageCosts, listBalances } from "../services/inventory";
+import { comboSales } from "../services/combos";
 import { bestSellers, monthlySeries, monthsBetween, stalledVariants } from "../services/reports";
 import { monthRange } from "../services/sales";
 import { BadRequestError, handleError } from "../utils/handleError";
@@ -137,6 +138,7 @@ class ReportController implements IReportController {
         to: String(req.query.to),
         stalledDays,
         bestSellers: bestSellers(periodSales),
+        combos: comboSales(periodSales),
         monthly: monthlySeries(monthsBetween(String(req.query.from), String(req.query.to)), periodSales, orders),
         losses,
         lossesValue: round2(lodash.sumBy(losses, "value")),

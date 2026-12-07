@@ -89,6 +89,9 @@ class StockController implements IStockController {
         if (!product || !variant) {
           throw new NotFoundError("Produto ou cor não encontrado.");
         }
+        if (product.kind === "combo") {
+          throw new BadRequestError("Combo não tem estoque próprio: ajuste as peças de cada item.");
+        }
         const locationId = body.locationId
           ? toId(body.locationId, "Local inválido.")
           : (await ensureDefaultLocations(session)).mainUnit._id;

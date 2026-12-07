@@ -54,6 +54,20 @@ const productSchema = new mongoose.Schema<ProductType>(
         message: "O produto precisa de pelo menos uma cor.",
       },
     },
+    // Combo: conjunto de outros produtos vendido por um preço próprio. Não tem
+    // estoque próprio: na venda, as peças saem dos componentes.
+    kind: { type: String, enum: ["simple", "combo"], default: "simple" },
+    components: {
+      type: [
+        {
+          _id: false,
+          productId: { type: mongoose.Schema.Types.ObjectId, ref: "products", required: true },
+          variantId: { type: mongoose.Schema.Types.ObjectId, default: null },
+          quantity: { type: Number, required: true, min: 1 },
+        },
+      ],
+      default: [],
+    },
     archived: { type: Boolean, default: false },
     notes: { type: String },
   },

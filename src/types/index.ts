@@ -138,8 +138,21 @@ export interface Product {
   costSheet?: Record<string, unknown> | null;
   /** Pelo menos uma; sem cor informada, nasce a "Padrão". */
   variants: ProductVariant[];
+  /** simple: peça com estoque próprio; combo: conjunto de outros produtos, sem estoque próprio. */
+  kind?: ProductKind;
+  /** Só no combo: o que vai dentro dele. */
+  components?: ComboComponent[];
   archived?: boolean;
   notes?: string;
+}
+
+export type ProductKind = "simple" | "combo";
+
+/** Um item do combo: produto, cor (vazia = escolhida na venda) e quantidade por combo. */
+export interface ComboComponent {
+  productId: unknown;
+  variantId?: unknown;
+  quantity: number;
 }
 export type ProductDoc = Product & DbFields;
 
