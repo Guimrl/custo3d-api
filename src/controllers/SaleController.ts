@@ -8,7 +8,7 @@ import {
   recordMovements,
   reverseMovements,
 } from "../services/inventory";
-import { cleanFees, type ItemRow, resolveItems, writeSale } from "../services/saleWriter";
+import { cleanFees, expandCombos, type ItemRow, resolveItems, writeSale } from "../services/saleWriter";
 import { monthRange, priceSale } from "../services/sales";
 import type { MissingStock, PaymentMethod } from "../types/index";
 import { parseDate } from "../utils/dates";
@@ -82,7 +82,7 @@ class SaleController implements ISaleController {
       const result = await inTransaction(async (session) => {
         const saleId = new Types.ObjectId();
         const { mainUnit } = await ensureDefaultLocations(session);
-        const items = await resolveItems(rows, session);
+        const items = await resolveItems(await expandCombos(rows, session), session);
         const fees = cleanFees(body.fees);
         // Confere as contas antes de olhar o estoque (erro de valor vem primeiro).
         priceSale(items, Number(body.discount) || 0, fees);

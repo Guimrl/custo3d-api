@@ -21,6 +21,11 @@ export interface SaleItemDb {
   profit: number;
   /** Movimento de venda que tirou as peças do estoque. */
   movementId: Types.ObjectId;
+  /** Item que veio de um combo: qual, a posição dele na venda e quantos combos. */
+  comboId?: Types.ObjectId | null;
+  comboName?: string;
+  comboKey?: number | null;
+  comboQuantity?: number;
 }
 
 export interface SaleDb {
@@ -71,6 +76,10 @@ const saleItemSchema = new mongoose.Schema<SaleItemDb>(
     revenue: numberField(),
     profit: { type: Number, default: 0 },
     movementId: { type: ObjectId, ref: "stockmovements", required: true },
+    comboId: { type: ObjectId, ref: "products", default: null },
+    comboName: { type: String },
+    comboKey: { type: Number, default: null },
+    comboQuantity: { type: Number },
   },
   { _id: false },
 );

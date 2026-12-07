@@ -7,6 +7,7 @@ import { averageCost, balanceOf, ensureDefaultLocations, recordMovements, totals
 import { inTransaction } from "../utils/transaction";
 import type { ClientSession } from "mongoose";
 import { round2 } from "../services/calc";
+import { cleanComponents } from "../services/combos";
 import {
   cleanInitialStock,
   cleanStockTargets,
@@ -42,7 +43,23 @@ const parseBody = (body: unknown, isNew: boolean) => {
   delete data.initialStock; // vira movimento de estoque, não campo do produto
   delete data.stockTargets;
 
-  if (isNew || "variants" in data) {
+  // O tipo (produto ou combo) só se escolhe ao criar.
+  if (isNew) {
+    data.kind = data.kind === "combo" ? "combo" : "simple";
+  } else {
+    delete data.kind;
+  }
+  if (isNew && data.kind === "combo") {
+    // Combo não tem cor própria nem estoque: fica só com a "Padrão", interna.
+    data.variants = cleanVariants([]);
+    data.components = cleanComponents(data.components);
+  } else if (isNew) {
+    delete data.components;
+  } else if ("components" in data) {
+    data.components = cleanComponents(data.components);
+  }
+
+  if ((isNew && data.kind !== "combo") || (!isNew && "variants" in data)) {
     data.variants = cleanVariants(data.variants);
   }
 
@@ -78,6 +95,40 @@ const guardVariantChanges = async (productId: string, variants: { _id?: unknown;
       throw new BadRequestError(`A cor "${old.name}" ainda tem ${quantity} peça(s) em estoque. Zere o estoque antes de arquivar.`);
     }
   }
+};
+
+/**
+ * Confere os itens do combo (produtos que existem, não são combos, cor do
+ * próprio produto e ativa) e devolve o custo de referência do combo: a soma
+ * do custo de cada item × quantidade.
+ */
+const checkComponents = async (components: { productId: Types.ObjectId; variantId: Types.ObjectId | null; quantity: number }[], selfId?: string) => {
+  const list = await products.find({ _id: { $in: components.map((component) => component.productId) } });
+  let cost = 0;
+  for (const component of components) {
+    const product = list.find((item) => item._id.equals(component.productId));
+    if (!product) {
+      throw new BadRequestError("Um item do combo não existe mais.");
+    }
+    if (selfId && product._id.equals(selfId)) {
+      throw new BadRequestError("O combo não pode conter ele mesmo.");
+    }
+    if (product.kind === "combo") {
+      throw new BadRequestError(`"${product.name}" é um combo: combo dentro de combo não é aceito.`);
+    }
+    if (product.archived) {
+      throw new BadRequestError(`"${product.name}" está arquivado.`);
+    }
+    if (component.variantId) {
+      const variant = product.variants.find((item) => String((item as { _id?: unknown })._id) === String(component.variantId));
+      if (!variant || variant.archived) {
+        throw new BadRequestError(`A cor escolhida para "${product.name}" não existe ou está arquivada.`);
+      }
+    }
+    cost += (product.unitCost ?? 0) * component.quantity;
+  }
+
+  return round2(cost);
 };
 
 /** Motivo do ajuste de entrada das peças informadas no cadastro. */
@@ -209,8 +260,14 @@ class ProductController implements IProductController {
     try {
       const initialStock = cleanInitialStock(req.body?.initialStock);
       const data = parseBody(req.body, true);
+      if (data.kind === "combo") {
+        data.unitCost = await checkComponents(data.components as Parameters<typeof checkComponents>[0]);
+      }
       const result = await inTransaction(async (session) => {
         const [product] = await products.create([data], { session });
+        if (product.kind === "combo") {
+          return product;
+        }
         await recordInitialStock(
           product,
           initialStock,
@@ -270,6 +327,16 @@ class ProductController implements IProductController {
     try {
       const initialStock = cleanInitialStock(req.body?.initialStock);
       const data = parseBody(req.body, false);
+      const current = await products.findById(req.params.id, { kind: 1 });
+      if (current?.kind === "combo") {
+        // Combo: as cores e o estoque são dos itens; aqui só muda a receita.
+        delete data.variants;
+        if (data.components) {
+          data.unitCost = await checkComponents(data.components as Parameters<typeof checkComponents>[0], String(req.params.id));
+        }
+      } else {
+        delete data.components;
+      }
       if (Array.isArray(data.variants)) {
         await guardVariantChanges(String(req.params.id), data.variants);
       }
@@ -288,6 +355,9 @@ class ProductController implements IProductController {
         if (!product) {
           throw new NotFoundError("Produto não encontrado.");
         }
+        if (product.kind === "combo") {
+          return product;
+        }
         await recordInitialStock(product, initialStock, newVariantNames, session, req.user?.name);
         await recordStockTargets(product, cleanStockTargets(req.body?.stockTargets), session, req.user?.name);
 
@@ -305,6 +375,12 @@ class ProductController implements IProductController {
     try {
       if (Types.ObjectId.isValid(String(req.params.id)) && (await stockMovements.exists({ productId: req.params.id }))) {
         throw new BadRequestError("Esse produto tem movimentos de estoque. Arquive em vez de excluir.");
+      }
+      const usedIn = Types.ObjectId.isValid(String(req.params.id))
+        ? await products.findOne({ kind: "combo", archived: { $ne: true }, "components.productId": req.params.id }, { name: 1 })
+        : null;
+      if (usedIn) {
+        throw new BadRequestError(`Esse produto faz parte do combo "${usedIn.name}". Tire do combo antes de excluir.`);
       }
       const result = await products.findByIdAndDelete(req.params.id);
       if (!result) {
