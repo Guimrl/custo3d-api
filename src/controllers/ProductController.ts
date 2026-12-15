@@ -55,9 +55,8 @@ const parseBody = (body: unknown, isNew: boolean) => {
     data.components = cleanComponents(data.components);
   } else if (isNew) {
     delete data.components;
-  } else if ("components" in data) {
-    data.components = cleanComponents(data.components);
   }
+  // Na edição, os itens só são conferidos se o produto for mesmo um combo (ver update).
 
   if ((isNew && data.kind !== "combo") || (!isNew && "variants" in data)) {
     data.variants = cleanVariants(data.variants);
@@ -331,7 +330,8 @@ class ProductController implements IProductController {
       if (current?.kind === "combo") {
         // Combo: as cores e o estoque são dos itens; aqui só muda a receita.
         delete data.variants;
-        if (data.components) {
+        if ("components" in data) {
+          data.components = cleanComponents(data.components);
           data.unitCost = await checkComponents(data.components as Parameters<typeof checkComponents>[0], String(req.params.id));
         }
       } else {
