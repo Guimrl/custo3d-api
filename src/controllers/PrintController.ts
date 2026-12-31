@@ -12,9 +12,13 @@ import equipment from "../models/Equipment";
 import spools from "../models/Spools";
 import {
   calculateCost,
+  combinePlates,
+  dominantEnergyPct,
+  platesEnergyPct,
   spoolPricePerGram,
   supplyUnitCost,
 } from "../services/calc";
+import filamentTypes, { ensureFilamentTypes } from "../models/FilamentType";
 import supplies from "../models/Supply";
 import { applyStock } from "../services/stock";
 import { parseDate } from "../utils/dates";
@@ -72,18 +76,28 @@ const buildPrint = async (
   const settings = await getSettings();
   const printerId = toId(body.printerId);
   const dryerId = toId(body.dryerId);
+  const plateId = toId(body.plateId);
 
-  const [printer, dryer] = await Promise.all([
+  await ensureFilamentTypes();
+  const [printer, dryer, plate, types] = await Promise.all([
     printerId ? equipment.findById(printerId) : null,
     dryerId ? equipment.findById(dryerId) : null,
+    plateId ? equipment.findOne({ _id: plateId, type: "plate" }) : null,
+    filamentTypes.find({}, { name: 1, energyPct: 1 }),
   ]);
 
-  const filaments: PrintDb["filaments"] = await Promise.all(
-    (body.filaments || [])
-      .filter((filament) => filament.spoolId || filament.pricePerGram)
-      .map(async (filament) => {
+  /** Congela os dados dos carretéis e acha o consumo (%) do material que manda na temperatura. */
+  const readFilaments = async (rows: PrintInput["filaments"] | undefined) => {
+    // Consumo de cada carretel: o dele, se informado; senão, o do tipo de filamento.
+    const energyPcts: { grams: number; energyPct: number | null }[] = [];
+    const filaments: PrintDb["filaments"] = await Promise.all(
+      (rows || []).filter((filament) => filament.spoolId || filament.pricePerGram).map(async (filament) => {
         const spoolId = toId(filament.spoolId);
         const spool = spoolId ? await spools.findById(spoolId) : null;
+        if (spool) {
+          const type = types.find((item) => item.name.toLowerCase() === String(spool.material ?? "").toLowerCase());
+          energyPcts.push({ grams: Number(filament.grams) || 0, energyPct: spool.energyPct || type?.energyPct || null });
+        }
 
         return {
           spoolId,
@@ -97,7 +111,22 @@ const buildPrint = async (
             : Number(filament.pricePerGram) || 0,
         };
       }),
+    );
+
+    return { filaments, energyPct: dominantEnergyPct(energyPcts) };
+  };
+
+  // Por placas: o tempo e os filamentos da impressão são a soma das placas.
+  const readPlates = await Promise.all(
+    (Array.isArray(body.plates) ? body.plates : []).map(async (item) => ({
+      name: String(item.name ?? "").trim(),
+      hours: Number(item.hours) || 0,
+      ...(await readFilaments(item.filaments)),
+    })),
   );
+  const { printHours, filaments, energyPct } = readPlates.length
+    ? { ...combinePlates(readPlates), energyPct: platesEnergyPct(readPlates) }
+    : { printHours: Number(body.printHours) || 0, ...(await readFilaments(body.filaments)) };
 
   const usedSupplies: PrintDb["supplies"] = await Promise.all(
     (body.supplies || [])
@@ -122,7 +151,9 @@ const buildPrint = async (
     settings: settings.toObject(),
     printer,
     dryer,
-    printHours: body.printHours,
+    plate,
+    energyPct,
+    printHours,
     dryHours: body.dryHours,
     laborMinutes: body.laborMinutes,
     quantity: body.quantity,
@@ -138,7 +169,8 @@ const buildPrint = async (
     status: body.status === "concluida" ? "concluida" : "orcamento",
     printerId: printer?._id ?? null,
     dryerId: dryer?._id ?? null,
-    printHours: Number(body.printHours) || 0,
+    plateId: plate?._id ?? null,
+    printHours,
     dryHours: Number(body.dryHours) || 0,
     laborMinutes: Number(body.laborMinutes) || 0,
     quantity: result.quantity,
@@ -149,6 +181,7 @@ const buildPrint = async (
     producedUnits: toId(body.productId) ? cleanProducedUnits(body.producedUnits) : [],
     photoUrl: body.photoUrl,
     filaments,
+    plates: readPlates.map((item) => ({ name: item.name, hours: item.hours, filaments: item.filaments })),
     supplies: usedSupplies,
     result,
   };

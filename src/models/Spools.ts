@@ -21,6 +21,9 @@ const spoolSchema = new mongoose.Schema<SpoolType>(
     weightGrams: numberField({ default: 1000 }), // peso líquido original (g)
     remainingGrams: numberField({ default: 1000 }), // quanto resta (g)
     emptySpoolGrams: numberField(), // tara: peso do carretel vazio (g)
+    nozzleTemp: { type: Number, default: null, min: 0 }, // °C do bico usado neste carretel
+    bedTemp: { type: Number, default: null, min: 0 }, // °C da mesa usada neste carretel
+    energyPct: { type: Number, default: null, min: 0 }, // consumo (%); vazio = o do tipo de filamento
     pricePaid: numberField(), // quanto pagou pelo carretel (R$)
     purchaseDate: { type: Date },
     supplier: { type: String },

@@ -2,6 +2,16 @@ import mongoose, { type Types } from "mongoose";
 import type { ColorMode, CostResult, PrintStatus } from "../types/index";
 import { numberField, photoUrl, schemaOptions } from "./utils";
 
+interface PrintFilamentDb {
+  spoolId?: Types.ObjectId | null;
+  label?: string;
+  colorHex?: string;
+  colors?: string[];
+  colorMode?: ColorMode;
+  grams: number;
+  pricePerGram: number;
+}
+
 export interface PrintDb {
   name: string;
   customer?: string;
@@ -9,20 +19,15 @@ export interface PrintDb {
   stockDeducted: boolean;
   printerId?: Types.ObjectId | null;
   dryerId?: Types.ObjectId | null;
+  plateId?: Types.ObjectId | null;
   printHours: number;
   dryHours: number;
   laborMinutes: number;
   quantity: number;
   extraCost: number;
-  filaments: {
-    spoolId?: Types.ObjectId | null;
-    label?: string;
-    colorHex?: string;
-    colors?: string[];
-    colorMode?: ColorMode;
-    grams: number;
-    pricePerGram: number;
-  }[];
+  filaments: PrintFilamentDb[];
+  /** Orçamento por placas: printHours e filaments são a soma delas. Vazio = informado direto. */
+  plates: { name?: string; hours: number; filaments: PrintFilamentDb[] }[];
   supplies: {
     supplyId?: Types.ObjectId | null;
     label?: string;
@@ -50,6 +55,17 @@ export interface PrintDb {
 
 const { ObjectId, Mixed } = mongoose.Schema.Types;
 
+const filamentFields = {
+  _id: false, // itens da lista não precisam de id próprio
+  spoolId: { type: ObjectId, ref: "spools" },
+  label: { type: String },
+  colorHex: { type: String },
+  colors: { type: [String], default: undefined },
+  colorMode: { type: String },
+  grams: numberField(),
+  pricePerGram: numberField(),
+};
+
 const printSchema = new mongoose.Schema<PrintDb>(
   {
     name: { type: String, required: true, trim: true },
@@ -62,21 +78,19 @@ const printSchema = new mongoose.Schema<PrintDb>(
     stockDeducted: { type: Boolean, default: false },
     printerId: { type: ObjectId, ref: "equipment" },
     dryerId: { type: ObjectId, ref: "equipment" },
+    plateId: { type: ObjectId, ref: "equipment" }, // placa de impressão
     printHours: numberField(), // horas decimais (1h30 = 1.5)
     dryHours: numberField(),
     laborMinutes: numberField(),
     quantity: numberField({ default: 1 }), // peças no lote
     extraCost: numberField(),
-    filaments: [
+    filaments: [filamentFields],
+    plates: [
       {
-        _id: false, // itens da lista não precisam de id próprio
-        spoolId: { type: ObjectId, ref: "spools" },
-        label: { type: String },
-        colorHex: { type: String },
-        colors: { type: [String], default: undefined },
-        colorMode: { type: String },
-        grams: numberField(),
-        pricePerGram: numberField(),
+        _id: false,
+        name: { type: String, trim: true },
+        hours: numberField(), // horas decimais
+        filaments: [filamentFields],
       },
     ],
     supplies: [
