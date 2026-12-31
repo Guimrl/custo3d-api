@@ -1,5 +1,7 @@
 import type { Request, Response } from "express";
+import prints from "../models/Print";
 import supplies from "../models/Supply";
+import { supplyPayback } from "../services/payback";
 import {
   BadRequestError,
   handleError,
@@ -22,11 +24,13 @@ class SupplyController implements ISupplyController {
     try {
       const filter =
         req.query.all === "true" ? {} : { archived: { $ne: true } };
-      const result = await supplies
-        .find(filter)
-        .sort({ archived: 1, category: 1, name: 1 });
+      const [result, done] = await Promise.all([
+        supplies.find(filter).sort({ archived: 1, category: 1, name: 1 }),
+        prints.find({ status: "concluida", "supplies.0": { $exists: true } }, "supplies").lean(),
+      ]);
 
-      res.status(200).json(result);
+      // Junta a cada material quanto já foi usado e cobrado nas peças.
+      res.status(200).json(result.map((item) => ({ ...item.toJSON(), payback: supplyPayback(item, done) })));
     } catch (error) {
       handleError(res, error, "Erro ao listar materiais");
     }
@@ -55,6 +59,7 @@ class SupplyController implements ISupplyController {
       const purchaseDate = parseDate(body.purchaseDate, "Data da compra") ?? new Date();
       const result = await supplies.create({
         ...body,
+        paidOffAt: body.paidOff ? new Date() : null,
         purchaseDate,
         purchases: [
           {
@@ -103,9 +108,14 @@ class SupplyController implements ISupplyController {
 
   update = async (req: Request, res: Response): Promise<void> => {
     try {
+      const data = withoutMetaFields(req.body) as Record<string, unknown>;
+      // "Se pagou": guarda o dia em que foi marcado.
+      if ("paidOff" in data) {
+        data.paidOffAt = data.paidOff ? (data.paidOffAt ?? new Date()) : null;
+      }
       const result = await supplies.findByIdAndUpdate(
         req.params.id,
-        { $set: withoutMetaFields(req.body) },
+        { $set: data },
         { new: true, runValidators: true },
       );
       if (!result) {

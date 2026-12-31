@@ -80,6 +80,8 @@ export type EquipmentCostFields = Partial<
   Record<"price" | "lifespanHours" | "powerWatts", number>
 > & {
   maintenancePerHour?: number | null;
+  /** Só placas: consumo da impressora com ela, em %. */
+  energyPct?: number | null;
 };
 
 /** Custos por hora de uso de um equipamento. */
@@ -110,6 +112,64 @@ export const equipmentHourlyCost = (
     energyKwh: toSafeNumber(equipment.powerWatts) / 1000,
     maintenance: toSafeNumber(equipment.maintenancePerHour),
   };
+};
+
+/**
+ * Consumo de energia de uma impressão com vários filamentos: vale o do
+ * filamento com mais gramas (é ele que define as temperaturas). Sem nenhum, 100%.
+ */
+export const dominantEnergyPct = (rows: { grams?: number | string; energyPct?: number | null }[]): number => {
+  const heaviest = lodash.maxBy(
+    rows.filter((row) => toSafeNumber(row.energyPct) > 0),
+    (row) => toSafeNumber(row.grams),
+  );
+
+  return heaviest ? toSafeNumber(heaviest.energyPct) : 100;
+};
+
+/** Chave para juntar o mesmo carretel usado em várias placas (carretel removido: descrição e preço). */
+const filamentKey = (filament: { spoolId?: unknown; label?: string; pricePerGram?: number }) =>
+  filament.spoolId ? String(filament.spoolId) : `${filament.label ?? ""}|${filament.pricePerGram ?? 0}`;
+
+/**
+ * Soma as placas de uma impressão: o tempo total e os filamentos, com os gramas
+ * do mesmo carretel juntos (duas placas amarelas viram uma linha só).
+ */
+export const combinePlates = <
+  Filament extends { spoolId?: unknown; label?: string; pricePerGram?: number; grams: number },
+>(
+    plates: { hours?: number | string; filaments: Filament[] }[],
+  ): { printHours: number; filaments: Filament[] } => {
+  const byKey = new Map<string, Filament>();
+  let printHours = 0;
+
+  for (const plate of plates) {
+    printHours += toSafeNumber(plate.hours);
+    for (const filament of plate.filaments) {
+      const key = filamentKey(filament);
+      const grams = toSafeNumber(byKey.get(key)?.grams) + toSafeNumber(filament.grams);
+      byKey.set(key, { ...(byKey.get(key) ?? filament), grams: round2(grams) });
+    }
+  }
+
+  return { printHours, filaments: [...byKey.values()] };
+};
+
+/** Consumo médio das placas, pesado pelo tempo: 1 h a 100% e 3 h a 120% = 115%. */
+export const platesEnergyPct = (plates: { hours?: number | string; energyPct: number }[]): number => {
+  const totalHours = plates.reduce((sum, plate) => sum + toSafeNumber(plate.hours), 0);
+
+  return totalHours > 0
+    ? plates.reduce((sum, plate) => sum + toSafeNumber(plate.hours) * plate.energyPct, 0) / totalHours
+    : 100;
+};
+
+/** % final do consumo da impressora: material × placa (sem valor = 100%). */
+export const energyFactorPct = (materialPct?: number | null, plate?: Pick<EquipmentCostFields, "energyPct"> | null) => {
+  const material = toSafeNumber(materialPct) > 0 ? toSafeNumber(materialPct) : 100;
+  const plateFactor = plate && toSafeNumber(plate.energyPct) > 0 ? toSafeNumber(plate.energyPct) : 100;
+
+  return (material * plateFactor) / 100;
 };
 
 // ---------------------------------------------------------------------------
@@ -227,6 +287,10 @@ export interface CostInput {
   settings?: Partial<Settings> | null;
   printer?: EquipmentCostFields | null;
   dryer?: EquipmentCostFields | null;
+  /** Placa de impressão: desgaste por hora e ajuste do consumo. */
+  plate?: EquipmentCostFields | null;
+  /** Consumo da impressora com o material usado, em % (vazio = 100%). Ver dominantEnergyPct. */
+  energyPct?: number | null;
   printHours?: number | string;
   dryHours?: number | string;
   laborMinutes?: number | string;
@@ -245,8 +309,10 @@ export interface CostInput {
  * Passo a passo:
  *  1. Filamento   = Σ gramas × preço/grama de cada carretel
  *  2. Materiais   = Σ quantidade × custo unitário de cada insumo
- *  3. Energia     = (kWh impressora × horas + kWh secadora × horas secagem) × R$/kWh
+ *  3. Energia     = (kWh impressora × % material × % placa × horas
+ *                   + kWh secadora × horas secagem) × R$/kWh
  *  4. Desgastes   = (depreciação + manutenção) × horas de cada equipamento
+ *                   (a placa se desgasta nas horas de impressão)
  *  5. Mão de obra = minutos ÷ 60 × R$/h
  *  6. Falha       = % sobre (filamento + energia + desgastes), que é o que se
  *                   perde quando uma impressão dá errado e precisa ser refeita
@@ -262,6 +328,9 @@ export const calculateCost = (input: CostInput): CostResult => {
 
   const printer = equipmentHourlyCost(input.printer);
   const dryer = equipmentHourlyCost(input.dryer);
+  const plate = equipmentHourlyCost(input.plate);
+  // Consumo da impressora: o material (PETG gasta mais que PLA) e a placa (placa fria gasta menos).
+  const energyPct = energyFactorPct(input.energyPct, input.plate);
 
   // 1. Filamento
   const filamentGrams = lodash.sumBy(input.filaments || [], (filament) =>
@@ -280,11 +349,12 @@ export const calculateCost = (input: CostInput): CostResult => {
       toSafeNumber(usedSupply.qty) * toSafeNumber(usedSupply.unitCost),
   );
   // 3. Energia
-  const energyKwh = printer.energyKwh * printHours + dryer.energyKwh * dryHours;
+  const energyKwh = printer.energyKwh * printHours * (energyPct / 100) + dryer.energyKwh * dryHours;
   const energy = energyKwh * toSafeNumber(settings.kwhPrice);
   // 4. Desgaste dos equipamentos
   const printerWear = (printer.depreciation + printer.maintenance) * printHours;
   const dryerWear = dryer.depreciation * dryHours;
+  const plateWear = plate.depreciation * printHours;
   // 5. Mão de obra e extras
   const labor =
     (toSafeNumber(input.laborMinutes) / 60) *
@@ -292,7 +362,7 @@ export const calculateCost = (input: CostInput): CostResult => {
   const extra = toSafeNumber(input.extraCost);
   // 6. Margem de falha: só sobre o que é perdido numa reimpressão.
   //    Insumos (argola, ímã) e mão de obra normalmente não se perdem.
-  const failureBase = filament + energy + printerWear + dryerWear;
+  const failureBase = filament + energy + printerWear + dryerWear + plateWear;
   const failure = failureBase * percentToFraction(settings.failureRatePct);
 
   // 7. Totais
@@ -302,6 +372,7 @@ export const calculateCost = (input: CostInput): CostResult => {
     energy +
     printerWear +
     dryerWear +
+    plateWear +
     labor +
     extra +
     failure;
@@ -318,6 +389,7 @@ export const calculateCost = (input: CostInput): CostResult => {
         value: printerWear,
       },
       { key: "dryerWear", label: "Desgaste da secadora", value: dryerWear },
+      { key: "plateWear", label: "Desgaste da placa", value: plateWear },
       { key: "labor", label: "Mão de obra", value: labor },
       { key: "extra", label: "Custos extras", value: extra },
       {
@@ -332,6 +404,7 @@ export const calculateCost = (input: CostInput): CostResult => {
     quantity,
     filamentGrams: round2(filamentGrams),
     energyKwh: round2(energyKwh),
+    energyPct: round2(energyPct),
     breakdown,
     totalCost: round2(total),
     unitCost: round2(unitCost),

@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import {
   analyzePrice,
   calculateCost,
+  combinePlates,
+  dominantEnergyPct,
+  energyFactorPct,
   minUnitPriceForBundle,
+  platesEnergyPct,
   priceTiers,
   simulateBundle,
   simulateDiscount,
@@ -116,4 +120,49 @@ test("faixa guarda o markup configurado e o real separados quando há taxa", () 
   assert.equal(ideal.price, 22.22);
   assert.equal(ideal.targetMarkupPct, 100);
   assert.equal(ideal.markupPct, 100);
+});
+
+test("consumo dinâmico: material × placa, e desgaste da placa", () => {
+  const printer = { price: 0, lifespanHours: 1000, powerWatts: 1000 };
+  // 1000 W por 2 h = 2 kWh a R$ 1. PETG (120%) com placa fria (70%) = 84%.
+  const plate = { price: 100, lifespanHours: 500, energyPct: 70 };
+  const result = calculateCost({ settings, printer, plate, energyPct: 120, printHours: 2 });
+  assert.equal(result.energyPct, 84);
+  assert.equal(result.energyKwh, 1.68);
+  const line = (key: string) => result.breakdown.find((row) => row.key === key)?.value;
+  assert.equal(line("energy"), 1.68);
+  // Placa de R$ 100 que dura 500 h: R$ 0,20/h × 2 h.
+  assert.equal(line("plateWear"), 0.4);
+  // Sem material nem placa: 100%, como antes.
+  assert.equal(calculateCost({ settings, printer, printHours: 2 }).energyKwh, 2);
+});
+
+test("material que define o consumo é o de mais gramas", () => {
+  assert.equal(dominantEnergyPct([{ grams: 5, energyPct: 100 }, { grams: 10, energyPct: 120 }]), 120);
+  assert.equal(dominantEnergyPct([{ grams: 5, energyPct: null }]), 100);
+  assert.equal(dominantEnergyPct([]), 100);
+  assert.equal(energyFactorPct(null, null), 100);
+  assert.equal(energyFactorPct(120, { energyPct: 0 }), 120);
+});
+
+test("por placas: soma o tempo e junta os gramas do mesmo carretel", () => {
+  const total = combinePlates([
+    { hours: 1.5, filaments: [{ spoolId: "amarelo", grams: 20 }] },
+    { hours: 2, filaments: [{ spoolId: "amarelo", grams: 30.5 }, { spoolId: "preto", grams: 5 }] },
+  ]);
+  assert.equal(total.printHours, 3.5);
+  assert.deepEqual(total.filaments, [{ spoolId: "amarelo", grams: 50.5 }, { spoolId: "preto", grams: 5 }]);
+});
+
+test("por placas: carretéis removidos diferentes não se misturam", () => {
+  const total = combinePlates([
+    { hours: 1, filaments: [{ spoolId: null, label: "PLA Azul", pricePerGram: 0.1, grams: 10 }] },
+    { hours: 1, filaments: [{ spoolId: null, label: "PLA Verde", pricePerGram: 0.1, grams: 10 }] },
+  ]);
+  assert.equal(total.filaments.length, 2);
+});
+
+test("por placas: consumo médio pesado pelo tempo", () => {
+  assert.equal(platesEnergyPct([{ hours: 1, energyPct: 100 }, { hours: 3, energyPct: 120 }]), 115);
+  assert.equal(platesEnergyPct([{ hours: 0, energyPct: 120 }]), 100);
 });

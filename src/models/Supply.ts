@@ -22,6 +22,8 @@ const supplySchema = new mongoose.Schema<SupplyType>(
       },
     ],
     archived: { type: Boolean, default: false },
+    paidOff: { type: Boolean, default: false }, // marcação manual: já se pagou
+    paidOffAt: { type: Date, default: null },
     photoUrl,
     notes: { type: String },
   },
