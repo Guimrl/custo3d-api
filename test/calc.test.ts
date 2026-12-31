@@ -166,3 +166,11 @@ test("por placas: consumo médio pesado pelo tempo", () => {
   assert.equal(platesEnergyPct([{ hours: 1, energyPct: 100 }, { hours: 3, energyPct: 120 }]), 115);
   assert.equal(platesEnergyPct([{ hours: 0, energyPct: 120 }]), 100);
 });
+
+test("bico: desgaste nas horas de impressão entra no custo", () => {
+  const result = calculateCost({ settings, nozzle: { price: 80, lifespanHours: 1000, powerWatts: 150 }, printHours: 5, quantity: 1 });
+  assert.equal(result.breakdown.find((line) => line.key === "nozzleWear")?.value, 0.4);
+  assert.equal(result.totalCost, 0.4);
+  assert.equal(result.energyKwh, 0);
+  assert.equal(result.depreciation?.nozzle, 0.4);
+});

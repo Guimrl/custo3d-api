@@ -1,5 +1,5 @@
 import lodash from "lodash";
-import type { CostKey, Payback } from "../types/index";
+import type { CostKey, EquipmentType, Payback } from "../types/index";
 import { equipmentHourlyCost, round2 } from "./calc";
 
 /**
@@ -22,15 +22,16 @@ export interface PaybackPrint {
   printerId?: unknown;
   dryerId?: unknown;
   plateId?: unknown;
+  nozzleId?: unknown;
   printHours?: number;
   dryHours?: number;
   supplies?: { supplyId?: unknown; qty?: number; unitCost?: number }[];
-  result?: { breakdown?: { key: CostKey; value: number }[] } | null;
+  result?: { breakdown?: { key: CostKey; value: number }[]; depreciation?: Partial<Record<EquipmentType, number>> } | null;
 }
 
 export interface PaybackEquipment {
   _id?: unknown;
-  type: string;
+  type: EquipmentType;
   price?: number;
   lifespanHours?: number;
   maintenancePerHour?: number | null;
@@ -56,29 +57,37 @@ const toPayback = (used: number, recovered: number, price: number): Payback => (
   paidOff: price > 0 && round2(recovered) >= round2(price),
 });
 
+/** De onde sai, na impressão, o equipamento de cada tipo e o desgaste dele. */
+const SOURCES = {
+  printer: { id: "printerId", wear: "printerWear" },
+  dryer: { id: "dryerId", wear: "dryerWear" },
+  plate: { id: "plateId", wear: "plateWear" },
+  nozzle: { id: "nozzleId", wear: "nozzleWear" },
+} as const satisfies Record<EquipmentType, { id: keyof PaybackPrint; wear: CostKey }>;
+
 /**
  * Uso e desgaste recuperado de um equipamento.
  *  - Impressora: "Desgaste da impressora" menos a parte de manutenção (que paga
  *    bicos e correias, não a impressora).
- *  - Placa: "Desgaste da placa", nas horas de impressão.
+ *  - Placa e bico: o desgaste de cada um, nas horas de impressão.
  *  - Secadora: "Desgaste da secadora", nas horas de secagem.
+ * Usa o valor exato gravado na impressão; as antigas só têm o detalhamento em centavos.
  * As horas de antes do app entram pela depreciação de hoje.
  */
 export const equipmentPayback = (equipment: PaybackEquipment, prints: PaybackPrint[]): Payback => {
   const hourly = equipmentHourlyCost(equipment);
-  const field = equipment.type === "dryer" ? "dryerId" : equipment.type === "plate" ? "plateId" : "printerId";
-  const used = prints.filter((print) => sameId(print[field], equipment._id));
+  const source = SOURCES[equipment.type];
+  const used = prints.filter((print) => sameId(print[source.id], equipment._id));
 
   const hoursOf = (print: PaybackPrint) => num(equipment.type === "dryer" ? print.dryHours : print.printHours);
   const recoveredOf = (print: PaybackPrint) => {
-    if (equipment.type === "dryer") {
-      return breakdownValue(print, "dryerWear");
+    const exact = print.result?.depreciation?.[equipment.type];
+    if (exact != null) {
+      return num(exact);
     }
-    if (equipment.type === "plate") {
-      return breakdownValue(print, "plateWear");
-    }
+    const maintenance = equipment.type === "printer" ? hourly.maintenance * hoursOf(print) : 0;
 
-    return lodash.max([0, breakdownValue(print, "printerWear") - hourly.maintenance * hoursOf(print)]) ?? 0;
+    return Math.max(0, breakdownValue(print, source.wear) - maintenance);
   };
 
   const before = num(equipment.hoursBeforeApp);

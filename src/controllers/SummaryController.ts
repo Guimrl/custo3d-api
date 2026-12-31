@@ -84,8 +84,9 @@ class SummaryController implements ISummaryController {
         filamentGrams: round2(filamentGrams),
         filamentValue: round2(filamentValue),
         suppliesValue: round2(suppliesValue),
+        // Acabando = ainda tem algum filamento; o zerado já acabou.
         lowSpools: spoolList.filter(
-          (spool) => spool.remainingGrams <= lowStockGrams,
+          (spool) => spool.remainingGrams > 0 && spool.remainingGrams <= lowStockGrams,
         ),
         lowSupplies: supplyList.filter(
           (supply) =>

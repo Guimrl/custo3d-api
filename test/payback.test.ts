@@ -55,3 +55,18 @@ test("material: quantidade usada e valor cobrado", () => {
   assert.deepEqual(payback, { used: 5, recovered: 0.75, price: 15, pct: 5, paidOff: false });
   assert.equal(supplyPayback({ _id: "s2", pricePaid: 1 }, done).paidOff, true);
 });
+
+test("bico: soma o desgaste exato, sem perder frações de centavo", () => {
+  // R$ 40 / 1.000 h = R$ 0,04/h; 6 min = R$ 0,004, que no detalhamento vira R$ 0,00.
+  const short: PaybackPrint = {
+    nozzleId: "n1", printHours: 0.1,
+    result: { breakdown: [{ key: "nozzleWear", value: 0 }], depreciation: { nozzle: 0.004 } },
+  };
+  const nozzle = equipmentPayback({ _id: "n1", type: "nozzle", price: 40, lifespanHours: 1000 }, Array(500).fill(short));
+  assert.deepEqual(nozzle, { used: 50, recovered: 2, price: 40, pct: 5, paidOff: false });
+});
+
+test("impressora: o valor exato já vem sem manutenção", () => {
+  const print: PaybackPrint = { printerId: "p9", printHours: 10, result: { ...wear(15), depreciation: { printer: 10 } } };
+  assert.equal(equipmentPayback({ _id: "p9", type: "printer", price: 1000, lifespanHours: 1000, maintenancePerHour: 0.5 }, [print]).recovered, 10);
+});

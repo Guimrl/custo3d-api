@@ -77,12 +77,14 @@ const buildPrint = async (
   const printerId = toId(body.printerId);
   const dryerId = toId(body.dryerId);
   const plateId = toId(body.plateId);
+  const nozzleId = toId(body.nozzleId);
 
   await ensureFilamentTypes();
-  const [printer, dryer, plate, types] = await Promise.all([
+  const [printer, dryer, plate, nozzle, types] = await Promise.all([
     printerId ? equipment.findById(printerId) : null,
     dryerId ? equipment.findById(dryerId) : null,
     plateId ? equipment.findOne({ _id: plateId, type: "plate" }) : null,
+    nozzleId ? equipment.findOne({ _id: nozzleId, type: "nozzle" }) : null,
     filamentTypes.find({}, { name: 1, energyPct: 1 }),
   ]);
 
@@ -152,6 +154,7 @@ const buildPrint = async (
     printer,
     dryer,
     plate,
+    nozzle,
     energyPct,
     printHours,
     dryHours: body.dryHours,
@@ -170,6 +173,7 @@ const buildPrint = async (
     printerId: printer?._id ?? null,
     dryerId: dryer?._id ?? null,
     plateId: plate?._id ?? null,
+    nozzleId: nozzle?._id ?? null,
     printHours,
     dryHours: Number(body.dryHours) || 0,
     laborMinutes: Number(body.laborMinutes) || 0,

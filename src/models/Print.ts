@@ -20,6 +20,7 @@ export interface PrintDb {
   printerId?: Types.ObjectId | null;
   dryerId?: Types.ObjectId | null;
   plateId?: Types.ObjectId | null;
+  nozzleId?: Types.ObjectId | null;
   printHours: number;
   dryHours: number;
   laborMinutes: number;
@@ -79,6 +80,7 @@ const printSchema = new mongoose.Schema<PrintDb>(
     printerId: { type: ObjectId, ref: "equipment" },
     dryerId: { type: ObjectId, ref: "equipment" },
     plateId: { type: ObjectId, ref: "equipment" }, // placa de impressão
+    nozzleId: { type: ObjectId, ref: "equipment" }, // bico
     printHours: numberField(), // horas decimais (1h30 = 1.5)
     dryHours: numberField(),
     laborMinutes: numberField(),

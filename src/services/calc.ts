@@ -289,6 +289,8 @@ export interface CostInput {
   dryer?: EquipmentCostFields | null;
   /** Placa de impressão: desgaste por hora e ajuste do consumo. */
   plate?: EquipmentCostFields | null;
+  /** Bico: desgaste por hora de impressão. */
+  nozzle?: EquipmentCostFields | null;
   /** Consumo da impressora com o material usado, em % (vazio = 100%). Ver dominantEnergyPct. */
   energyPct?: number | null;
   printHours?: number | string;
@@ -312,7 +314,7 @@ export interface CostInput {
  *  3. Energia     = (kWh impressora × % material × % placa × horas
  *                   + kWh secadora × horas secagem) × R$/kWh
  *  4. Desgastes   = (depreciação + manutenção) × horas de cada equipamento
- *                   (a placa se desgasta nas horas de impressão)
+ *                   (a placa e o bico se desgastam nas horas de impressão)
  *  5. Mão de obra = minutos ÷ 60 × R$/h
  *  6. Falha       = % sobre (filamento + energia + desgastes), que é o que se
  *                   perde quando uma impressão dá errado e precisa ser refeita
@@ -329,6 +331,7 @@ export const calculateCost = (input: CostInput): CostResult => {
   const printer = equipmentHourlyCost(input.printer);
   const dryer = equipmentHourlyCost(input.dryer);
   const plate = equipmentHourlyCost(input.plate);
+  const nozzle = equipmentHourlyCost(input.nozzle);
   // Consumo da impressora: o material (PETG gasta mais que PLA) e a placa (placa fria gasta menos).
   const energyPct = energyFactorPct(input.energyPct, input.plate);
 
@@ -355,6 +358,7 @@ export const calculateCost = (input: CostInput): CostResult => {
   const printerWear = (printer.depreciation + printer.maintenance) * printHours;
   const dryerWear = dryer.depreciation * dryHours;
   const plateWear = plate.depreciation * printHours;
+  const nozzleWear = nozzle.depreciation * printHours;
   // 5. Mão de obra e extras
   const labor =
     (toSafeNumber(input.laborMinutes) / 60) *
@@ -362,7 +366,7 @@ export const calculateCost = (input: CostInput): CostResult => {
   const extra = toSafeNumber(input.extraCost);
   // 6. Margem de falha: só sobre o que é perdido numa reimpressão.
   //    Insumos (argola, ímã) e mão de obra normalmente não se perdem.
-  const failureBase = filament + energy + printerWear + dryerWear + plateWear;
+  const failureBase = filament + energy + printerWear + dryerWear + plateWear + nozzleWear;
   const failure = failureBase * percentToFraction(settings.failureRatePct);
 
   // 7. Totais
@@ -373,6 +377,7 @@ export const calculateCost = (input: CostInput): CostResult => {
     printerWear +
     dryerWear +
     plateWear +
+    nozzleWear +
     labor +
     extra +
     failure;
@@ -390,6 +395,7 @@ export const calculateCost = (input: CostInput): CostResult => {
       },
       { key: "dryerWear", label: "Desgaste da secadora", value: dryerWear },
       { key: "plateWear", label: "Desgaste da placa", value: plateWear },
+      { key: "nozzleWear", label: "Desgaste do bico", value: nozzleWear },
       { key: "labor", label: "Mão de obra", value: labor },
       { key: "extra", label: "Custos extras", value: extra },
       {
@@ -406,6 +412,12 @@ export const calculateCost = (input: CostInput): CostResult => {
     energyKwh: round2(energyKwh),
     energyPct: round2(energyPct),
     breakdown,
+    depreciation: {
+      printer: printer.depreciation * printHours,
+      dryer: dryerWear,
+      plate: plateWear,
+      nozzle: nozzleWear,
+    },
     totalCost: round2(total),
     unitCost: round2(unitCost),
     pricing: priceTiers(unitCost, settings),

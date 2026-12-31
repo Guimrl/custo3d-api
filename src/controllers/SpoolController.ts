@@ -66,6 +66,21 @@ const parseBody = async (body: unknown) => {
   return data;
 };
 
+/**
+ * Carretel que acabou é arquivado sozinho; se voltar a ter filamento (pesagem
+ * corrigida), é reativado. Sem mudar os gramas, vale o arquivado informado.
+ */
+const applyEmptied = (data: Record<string, unknown>, previousGrams?: number) => {
+  if (data.remainingGrams == null || data.remainingGrams === "") {
+    return;
+  }
+  if (Number(data.remainingGrams) <= 0) {
+    data.archived = true;
+  } else if (previousGrams != null && previousGrams <= 0) {
+    data.archived = false;
+  }
+};
+
 class SpoolController implements ISpoolController {
   findAll = async (req: Request, res: Response): Promise<void> => {
     const { query } = req;
@@ -116,7 +131,9 @@ class SpoolController implements ISpoolController {
 
   post = async (req: Request, res: Response): Promise<void> => {
     try {
-      const result = await spools.create(await parseBody(req.body));
+      const data = await parseBody(req.body);
+      applyEmptied(data);
+      const result = await spools.create(data);
       res.status(201).json(result);
     } catch (error) {
       handleError(res, error, "Erro ao criar carretél");
@@ -125,9 +142,15 @@ class SpoolController implements ISpoolController {
 
   update = async (req: Request, res: Response): Promise<void> => {
     try {
+      const current = await spools.findById(req.params.id);
+      if (!current) {
+        throw new NotFoundError("Carretel não encontrado.");
+      }
+      const data = await parseBody(req.body);
+      applyEmptied(data, current.remainingGrams);
       const result = await spools.findByIdAndUpdate(
         req.params.id,
-        { $set: await parseBody(req.body) },
+        { $set: data },
         { new: true, runValidators: true },
       );
       if (!result) {

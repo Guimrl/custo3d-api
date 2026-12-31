@@ -29,7 +29,7 @@ export interface Settings {
 }
 
 // Equipamentos
-export type EquipmentType = "printer" | "dryer" | "plate";
+export type EquipmentType = "printer" | "dryer" | "plate" | "nozzle";
 
 export interface Equipment {
   type: EquipmentType;
@@ -47,7 +47,15 @@ export interface Equipment {
   energyPct?: number;
   /** Só placas: acabamento que deixa na peça (ex.: estrelas, fibra de carbono). */
   finish?: string;
-  /** Só placas: vem escolhida ao calcular. */
+  /** Só placas: impressora em que serve. Vazio = todas. */
+  printerId?: string | null;
+  /** Só bicos: material (ex.: aço endurecido). */
+  nozzleMaterial?: string;
+  /** Só bicos: diâmetro em mm (0.2 ou 0.4). */
+  nozzleSize?: number;
+  /** Só bicos: impressora em que encaixa. */
+  nozzleFit?: string;
+  /** Só placas e bicos: vem escolhido ao calcular. */
   isDefault?: boolean;
   /** Marcação manual: o equipamento já se pagou. */
   paidOff?: boolean;
@@ -427,6 +435,8 @@ export interface PrintInput {
   dryerId?: string | null;
   /** Placa de impressão (equipamento do tipo "plate"). */
   plateId?: string | null;
+  /** Bico usado (equipamento do tipo "nozzle"). */
+  nozzleId?: string | null;
   /** Tempo de impressão em horas decimais (1h30 = 1.5). */
   printHours: number;
   /** Tempo na secadora em horas decimais. */
@@ -480,6 +490,7 @@ export type CostKey =
   | "printerWear"
   | "dryerWear"
   | "plateWear"
+  | "nozzleWear"
   | "labor"
   | "extra"
   | "failure";
@@ -530,6 +541,12 @@ export interface CostResult {
   /** Consumo usado na conta, em % do da impressora (material × placa). */
   energyPct?: number;
   breakdown: CostLine[];
+  /**
+   * Parte do preço de cada equipamento cobrada neste lote, sem arredondar e sem
+   * manutenção. Soma o "se pagou": em bicos são frações de centavo por peça, que
+   * o arredondamento de `breakdown` distorceria. Impressões antigas não têm.
+   */
+  depreciation?: Record<EquipmentType, number>;
   /** Custo do lote inteiro. */
   totalCost: number;
   /** Custo de cada peça (totalCost ÷ quantity). */

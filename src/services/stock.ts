@@ -1,6 +1,7 @@
 import type { ClientSession, Types } from "mongoose";
 import spools from "../models/Spools";
 import supplies from "../models/Supply";
+import { round2 } from "./calc";
 
 type Id = Types.ObjectId | string | null | undefined;
 
@@ -27,19 +28,38 @@ const applyFilamentStock = async (
       warnings.push(`Carretel "${filament.label}" não existe mais.`);
     } else if (spool.remainingGrams < filament.grams) {
       warnings.push(
-        `Carretel "${filament.label}" tinha só ${spool.remainingGrams} g (usado ${filament.grams} g). Ficou zerado.`,
+        `Carretel "${filament.label}" tinha só ${spool.remainingGrams} g (usado ${filament.grams} g). Ficou zerado e foi arquivado.`,
       );
+    } else if (round2(spool.remainingGrams - filament.grams) <= 0) {
+      warnings.push(`Carretel "${filament.label}" acabou e foi arquivado.`);
     }
   }
 
+  // Acabou: arquiva (sai das listas e do alerta do Painel). Voltou filamento num
+  // carretel zerado (estorno): reativa. Nos outros casos, não mexe no arquivado.
   await spools.updateOne({ _id: filament.spoolId }, [
     {
       $set: {
+        previousGrams: "$remainingGrams",
         remainingGrams: {
-          $max: [0, { $add: ["$remainingGrams", sign * filament.grams] }],
+          $max: [0, { $round: [{ $add: ["$remainingGrams", sign * filament.grams] }, 2] }],
         },
       },
     },
+    {
+      $set: {
+        archived: {
+          $switch: {
+            branches: [
+              { case: { $lte: ["$remainingGrams", 0] }, then: true },
+              { case: { $lte: ["$previousGrams", 0] }, then: false },
+            ],
+            default: "$archived",
+          },
+        },
+      },
+    },
+    { $unset: "previousGrams" },
   ], { session });
 
   return warnings;

@@ -17,23 +17,27 @@ interface IEquipmentController {
 }
 
 /**
- * Placa padrão: só uma por vez. A primeira placa cadastrada já vira a padrão;
- * marcar outra tira a marcação das demais.
+ * Placa e bico padrão: um bico e uma placa por impressora. O primeiro cadastrado
+ * já vira o padrão; marcar outro tira a marcação dos demais do mesmo grupo.
  */
-const settleDefaultPlate = async (saved: { _id: unknown; type?: string; isDefault?: boolean } | null) => {
-  if (!saved || saved.type !== "plate") {
+const settleDefault = async (saved: { _id: unknown; type?: string; isDefault?: boolean; printerId?: unknown } | null) => {
+  if (!saved || (saved.type !== "plate" && saved.type !== "nozzle")) {
     return;
   }
+  const group = { type: saved.type, printerId: saved.printerId ?? null };
   if (saved.isDefault) {
-    await equipment.updateMany({ type: "plate", _id: { $ne: saved._id } }, { $set: { isDefault: false } });
-  } else if (!(await equipment.exists({ type: "plate", isDefault: true }))) {
+    await equipment.updateMany({ ...group, _id: { $ne: saved._id } }, { $set: { isDefault: false } });
+  } else if (!(await equipment.exists({ ...group, isDefault: true }))) {
     await equipment.updateOne({ _id: saved._id }, { $set: { isDefault: true } });
   }
 };
 
-/** Data de quando se pagou: hoje ao marcar, limpa ao desmarcar. */
-const withPaidOffDate = (body: Record<string, unknown>) => {
+/** Limpa o corpo: impressora vazia = todas; data de quando se pagou = hoje ao marcar, vazia ao desmarcar. */
+const parseBody = (body: Record<string, unknown>) => {
   const data = withoutMetaFields(body) as Record<string, unknown>;
+  if ("printerId" in data) {
+    data.printerId = data.printerId || null;
+  }
   if ("paidOff" in data) {
     data.paidOffAt = data.paidOff ? (data.paidOffAt ?? new Date()) : null;
   }
@@ -46,7 +50,7 @@ class EquipmentController implements IEquipmentController {
     try {
       const [result, done] = await Promise.all([
         equipment.find().sort({ type: -1, name: 1 }),
-        prints.find({ status: "concluida" }, "printerId dryerId plateId printHours dryHours result").lean(),
+        prints.find({ status: "concluida" }, "printerId dryerId plateId nozzleId printHours dryHours result").lean(),
       ]);
 
       // Junta a cada equipamento quanto do valor já foi cobrado nas peças.
@@ -70,8 +74,8 @@ class EquipmentController implements IEquipmentController {
 
   post = async (req: Request, res: Response): Promise<void> => {
     try {
-      const created = await equipment.create(withPaidOffDate(req.body));
-      await settleDefaultPlate(created);
+      const created = await equipment.create(parseBody(req.body));
+      await settleDefault(created);
       res.status(201).json(await equipment.findById(created._id));
     } catch (error) {
       handleError(res, error, "Erro ao cadastrar equipamento");
@@ -82,13 +86,13 @@ class EquipmentController implements IEquipmentController {
     try {
       const result = await equipment.findByIdAndUpdate(
         req.params.id,
-        { $set: withPaidOffDate(req.body) },
+        { $set: parseBody(req.body) },
         { new: true, runValidators: true },
       );
       if (!result) {
         throw new NotFoundError("Equipamento não encontrado.");
       }
-      await settleDefaultPlate(result);
+      await settleDefault(result);
       res.status(200).json(await equipment.findById(result._id));
     } catch (error) {
       handleError(res, error, "Erro ao atualizar equipamento");
@@ -101,6 +105,8 @@ class EquipmentController implements IEquipmentController {
       if (!result) {
         throw new NotFoundError("Equipamento não encontrado.");
       }
+      // Placas da impressora excluída voltam a servir para todas.
+      await equipment.updateMany({ printerId: result._id }, { $set: { printerId: null } });
       res.status(200).json({ message: "Equipamento removido com sucesso." });
     } catch (error) {
       handleError(res, error, "Erro ao remover equipamento");
